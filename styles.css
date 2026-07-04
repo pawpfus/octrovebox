@@ -4001,7 +4001,9 @@ body { padding-bottom: 84px; }
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 12px 2px;
+  padding: 7px 2px;
+  line-height: 0;                  /* kill glyph line-box slack so the icon
+                                      is optically centred, not sunk low */
   background: var(--bg-2);
   border: 3px solid var(--shadow);
   color: var(--ink-dim);
