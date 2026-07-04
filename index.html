@@ -26,7 +26,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=72" />
   <link rel="preload" href="fonts/press-start-2p-latin.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="fonts/vt323-latin.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="styles.css?v=181" />
+  <link rel="stylesheet" href="styles.css?v=184" />
 </head>
 
 <body>
@@ -57,7 +57,7 @@
   <!-- status-ailment screen tints (poison / frost) — toggled by body classes -->
   <div class="ail-fx" id="ailFx" aria-hidden="true"></div>
 
-  <div class="screen">
+  <div class="screen" data-tab="home">
     <!-- ===== HEADER ===== -->
     <header class="hud-top">
       <div class="title-block">
@@ -77,7 +77,7 @@
     </header>
 
     <!-- ===== THE ORACLE — tips from your data ===== -->
-    <section class="panel oracle-panel">
+    <section class="panel oracle-panel" data-screen="home">
       <div class="log-head">
         <h2 class="panel-title">THE ORACLE</h2>
       </div>
@@ -97,7 +97,7 @@
     </section>
 
     <!-- ===== FIRST QUESTS — one-time coaching board for brand-new players ===== -->
-    <section class="panel questboard" id="questBoard" hidden>
+    <section class="panel questboard" id="questBoard" data-screen="home" hidden>
       <div class="qboard-head">
         <h2 class="panel-title">⚔️ FIRST QUESTS</h2>
         <button type="button" class="qboard-dismiss" id="questBoardDismiss" title="Dismiss">✕</button>
@@ -107,7 +107,7 @@
     </section>
 
     <!-- ===== STAT HUD ===== -->
-    <section class="stats" aria-label="Money stats">
+    <section class="stats" aria-label="Money stats" data-screen="home">
       <div class="stat-card balance">
         <div class="mini-head">
           <span class="stat-label">★ BALANCE</span>
@@ -151,7 +151,7 @@
     </section>
 
     <!-- ===== NEW ENTRY + QUEST LOG (moved up) ===== -->
-    <div class="grid">
+    <div class="grid" data-screen="home">
       <!-- ===== LEFT: ADD QUEST (transaction) ===== -->
       <section class="panel form-panel">
         <h2 class="panel-title">+ NEW ENTRY</h2>
@@ -260,7 +260,7 @@
     </div>
 
     <!-- ===== CATEGORY XP BARS (Spending Map) — below the quest log ===== -->
-    <section class="panel cat-panel">
+    <section class="panel cat-panel" data-screen="map">
       <h2 class="panel-title">SPENDING MAP</h2>
       <div class="cat-bars" id="catBars"></div>
       <div class="empty-state small" id="catEmpty">
@@ -269,7 +269,7 @@
     </section>
 
     <!-- ===== SPENDING HEATMAP — daily intensity calendar (below Spending Map) ===== -->
-    <section class="panel heatmap-panel" id="heatmapPanel" hidden>
+    <section class="panel heatmap-panel" id="heatmapPanel" data-screen="map" hidden>
       <div class="log-head">
         <h2 class="panel-title">🔥 SPENDING HEATMAP</h2>
         <span class="hm-peak" id="hmPeak"></span>
@@ -282,7 +282,7 @@
     </section>
 
     <!-- ===== WORLD MAP — MONTH HISTORY ===== -->
-    <section class="panel chart-panel">
+    <section class="panel chart-panel" data-screen="map">
       <div class="log-head">
         <h2 class="panel-title">WORLD MAP · 6-MONTH HISTORY</h2>
         <div class="chart-legend">
@@ -294,7 +294,7 @@
     </section>
 
     <!-- ===== SAVINGS QUEST (below world map) ===== -->
-    <div class="panel goal-panel" id="goalPanel">
+    <div class="panel goal-panel" id="goalPanel" data-screen="quests">
       <div class="mini-head">
         <h2 class="panel-title">SAVINGS QUEST</h2>
         <button type="button" class="mini-btn" id="editGoalBtn">SET ✎</button>
@@ -339,7 +339,7 @@
     </div>
 
     <!-- ===== BUDGET BOSS (stacked with category bosses) ===== -->
-    <div class="panel boss-panel" id="bossPanel">
+    <div class="panel boss-panel" id="bossPanel" data-screen="quests">
       <div class="mini-head">
         <h2 class="panel-title" id="bossTitle">BUDGET BOSS</h2>
         <button type="button" class="mini-btn" id="editBudgetBtn">SET ✎</button>
@@ -392,7 +392,7 @@
     </div>
 
     <!-- ===== THE PALACE — walkable isometric mode ===== -->
-    <section class="panel palace-portal">
+    <section class="panel palace-portal" data-screen="more">
       <button type="button" class="palace-enter" id="palaceEnter">
         <span class="pe-orb" aria-hidden="true">
           <img class="pe-octo" src="icon-192.png?v=72" alt="" />
@@ -408,7 +408,7 @@
     </section>
 
     <!-- ===== SIDE QUESTS — RPG quest board ===== -->
-    <section class="panel quests-panel">
+    <section class="panel quests-panel" data-screen="quests">
       <button type="button" class="qboard-banner" id="questToggle">
         <span class="qb-seal">📯</span>
         <span class="qb-text">
@@ -444,7 +444,7 @@
 
 
     <!-- ===== THE GUILD — 2-player co-op, collapsible like the Vault ===== -->
-    <section class="panel guild-panel">
+    <section class="panel guild-panel" data-screen="quests">
       <button type="button" class="vault-banner guild-banner" id="guildToggle">
         <span class="vault-dial" id="guildDial">🛡</span>
         <span class="qb-text">
@@ -477,7 +477,7 @@
     </section>
 
     <!-- ===== THE VAULT — skins + audio, behind a sealed door ===== -->
-    <section class="panel theme-panel">
+    <section class="panel theme-panel" data-screen="more">
       <button type="button" class="vault-banner" id="vaultToggle">
         <span class="vault-dial" id="vaultDial">🔒</span>
         <span class="qb-text">
@@ -501,7 +501,7 @@
     </section>
 
     <!-- ===== OPTIONS — tools & data ===== -->
-    <section class="panel options-panel">
+    <section class="panel options-panel" data-screen="more">
       <button type="button" class="vault-banner opt-banner" id="optToggle">
         <span class="vault-dial" id="optGear">⚙</span>
         <span class="qb-text">
@@ -538,6 +538,22 @@
       <span class="copyright">© 200X OCTROVEBOX · INSERT COIN</span>
     </footer>
   </div>
+
+  <!-- ===== BOTTOM NAV — screen switcher ===== -->
+  <nav class="tabbar" id="tabbar" aria-label="Sections">
+    <button type="button" class="tab-btn is-on" data-tab="home" aria-current="page">
+      <span class="tab-ico" aria-hidden="true">🏠</span><span class="tab-lbl">HOME</span>
+    </button>
+    <button type="button" class="tab-btn" data-tab="map">
+      <span class="tab-ico" aria-hidden="true">🗺️</span><span class="tab-lbl">MAP</span>
+    </button>
+    <button type="button" class="tab-btn" data-tab="quests">
+      <span class="tab-ico" aria-hidden="true">⚔️</span><span class="tab-lbl">QUESTS</span>
+    </button>
+    <button type="button" class="tab-btn" data-tab="more">
+      <img class="tab-ico tab-octo" src="icon-192.png?v=72" alt="" aria-hidden="true" /><span class="tab-lbl">MORE</span>
+    </button>
+  </nav>
 
   <!-- print-only report (filled in by exportPDF) -->
   <div class="print-report" id="printReport" aria-hidden="true"></div>
@@ -765,7 +781,7 @@
     </div>
   </div>
 
-  <script src="app.js?v=178"></script>
+  <script src="app.js?v=179"></script>
 </body>
 
 </html>

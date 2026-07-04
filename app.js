@@ -5215,3 +5215,44 @@ function payoffPlan(debts, budget, strategy) {
   ovs.forEach((ov) => ov.addEventListener('click', (e) => { if (e.target === ov) ov.hidden = true; }));
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') ovs.forEach((ov) => { ov.hidden = true; }); });
 })();
+
+/* ============================================================
+   BOTTOM NAV — split the long column into four screens.
+   Panels are tagged data-screen; the active one lives on
+   .screen[data-tab], and CSS hides the rest. The header (HUD)
+   and footer are untagged, so they show on every screen.
+============================================================ */
+(function tabNav() {
+  const bar = document.getElementById('tabbar');
+  const screen = document.querySelector('.screen');
+  if (!bar || !screen) return;
+  const btns = Array.from(bar.querySelectorAll('.tab-btn'));
+  const TABS = btns.map((b) => b.dataset.tab);
+  const KEY = 'octroTab';
+
+  function setTab(tab, remember) {
+    if (!TABS.includes(tab)) tab = 'home';
+    screen.dataset.tab = tab;
+    btns.forEach((b) => {
+      const on = b.dataset.tab === tab;
+      b.classList.toggle('is-on', on);
+      if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    });
+    if (remember) { try { localStorage.setItem(KEY, tab); } catch (e) {} }
+    window.scrollTo(0, 0);
+  }
+
+  bar.addEventListener('click', (e) => {
+    const b = e.target.closest('.tab-btn');
+    if (!b) return;
+    if (sfx.click) sfx.click();
+    setTab(b.dataset.tab, true);
+  });
+
+  // let other code jump screens (e.g. deep-links) without knowing internals
+  window.goToTab = (tab) => setTab(tab, true);
+
+  let start = 'home';
+  try { start = localStorage.getItem(KEY) || 'home'; } catch (e) {}
+  setTab(start, false);
+})();
