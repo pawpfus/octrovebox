@@ -3978,9 +3978,12 @@ body { padding-bottom: 84px; }
 
 .tabbar {
   position: fixed;
-  left: 50%;
+  left: 0;
+  right: 0;
   bottom: 12px;
-  transform: translateX(-50%);
+  margin: 0 auto;                  /* centre within the scrollbar-excluded
+                                      area, matching how .screen centres —
+                                      avoids the Windows scrollbar offset */
   z-index: 50;                     /* above content(1); below Deep(60)/modals */
   width: calc(100% - 24px);
   max-width: 460px;
