@@ -2190,7 +2190,8 @@ select {
 /* =========================== EXPORT BUTTON =========================== */
 .foot-actions {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  /* six data buttons in an even 3×2 grid — balanced on every width */
+  grid-template-columns: repeat(3, 1fr);
   gap: 10px;
   width: 100%;
 }
