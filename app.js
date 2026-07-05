@@ -3805,6 +3805,28 @@ function makeFrameGate(lowFps, hiFps) {
   return (now) => (now - prev < interval ? false : (prev = now, true));
 }
 
+// The three full-screen background canvases only need to paint when someone
+// can actually see them. Skip while the tab is hidden or a full-screen mode
+// (The Deep) covers them — every skipped frame is one fewer full-screen CRT
+// recomposite, which is what makes scrolling feel heavy on phones.
+function bgVisible() {
+  return !document.hidden && !document.body.classList.contains('deep-open');
+}
+// Paces a background loop: on weak devices caps to `lowFps`, desktops stay
+// uncapped. Returns a motion multiplier (`step`) so frame-based particle
+// speed stays constant at any frame rate — 0 means "skip this frame".
+function makeBgPacer(lowFps) {
+  const fps = lowEnd ? lowFps : 0;                  // desktops: full-speed
+  const interval = fps ? 1000 / fps : 0;
+  let prev = -1e9;
+  return (now) => {
+    if (now - prev < interval) return 0;            // too soon → skip
+    const step = prev < 0 ? 1 : Math.min(3, (now - prev) / 16.6667);
+    prev = now;
+    return step;
+  };
+}
+
 /* ============================================================
    THEMED AMBIENT FLOATS — particles that match the active zone:
    city rain, frozen-peak snow, undersea fish, and twinkling motes
@@ -3872,30 +3894,36 @@ function makeFrameGate(lowFps, hiFps) {
     ctx.fillStyle = '#ffffff';                                     // eye
     ctx.fillRect(d > 0 ? x + s * 1.4 : x + s * 0.4, y + 1, 2, 2);
   }
-  function paint() {
-    if (cv.width !== window.innerWidth || cv.height !== window.innerHeight) resize();
-    if (!fxAnimate()) { ctx.clearRect(0, 0, w, h); return; }   // effects off → nothing
+  let painted = false;   // did we draw last frame? lets us stop clearing when idle
+  function paint(step) {
+    step = step || 1;
+    if (cv.width !== window.innerWidth || cv.height !== window.innerHeight) { resize(); painted = true; }
+    const off = !fxAnimate();
     const z = document.documentElement.dataset.zone || '';
-    if (z !== key) { key = z; mode = MODES[z] || null; build(); }
+    if (!off && z !== key) { key = z; mode = MODES[z] || null; build(); }
+    if (off || !mode) {                          // nothing to animate — clear once, then rest
+      if (painted) { ctx.clearRect(0, 0, w, h); painted = false; }
+      return;
+    }
     ctx.clearRect(0, 0, w, h);
-    if (!mode) return;
+    painted = true;
     if (mode.kind === 'rain') {                  // fast diagonal rain + occasional lightning
       const mob = w <= 600;
       ctx.strokeStyle = mob ? 'rgba(170,198,255,.6)' : 'rgba(150,185,255,.5)';
       ctx.lineWidth = 2; ctx.beginPath();
-      for (const p of parts) { p.y += p.sp; p.x += p.sp * 0.28; if (p.y > h) { p.y = -p.len; p.x = Math.random() * w; } ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.sp * 0.5, p.y - p.len); }
+      for (const p of parts) { p.y += p.sp * step; p.x += p.sp * 0.28 * step; if (p.y > h) { p.y = -p.len; p.x = Math.random() * w; } ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.sp * 0.5, p.y - p.len); }
       ctx.stroke();
-      if (flash > 0) { ctx.fillStyle = 'rgba(255,255,255,' + (flash * 0.12).toFixed(3) + ')'; ctx.fillRect(0, 0, w, h); flash -= 0.05; }
-      else if (Math.random() < 0.0025) flash = 1;
+      if (flash > 0) { ctx.fillStyle = 'rgba(255,255,255,' + (flash * 0.12).toFixed(3) + ')'; ctx.fillRect(0, 0, w, h); flash -= 0.05 * step; }
+      else if (Math.random() < 0.0025 * step) flash = 1;
     } else if (mode.kind === 'snow') {
       ctx.fillStyle = '#ffffff'; ctx.globalAlpha = 0.85;
-      for (const p of parts) { p.ph += 0.02; p.y += p.sp; p.x += Math.sin(p.ph) * 0.4; if (p.y > h) { p.y = -4; p.x = Math.random() * w; } ctx.fillRect(p.x | 0, p.y | 0, p.sz, p.sz); }
+      for (const p of parts) { p.ph += 0.02 * step; p.y += p.sp * step; p.x += Math.sin(p.ph) * 0.4 * step; if (p.y > h) { p.y = -4; p.x = Math.random() * w; } ctx.fillRect(p.x | 0, p.y | 0, p.sz, p.sz); }
       ctx.globalAlpha = 1;
     } else if (mode.kind === 'fish') {
-      for (const p of parts) { p.ph += 0.03; p.x += p.sp; p.y += Math.sin(p.ph) * 0.3; if (p.sp > 0 && p.x > w + 24) p.x = -24; else if (p.sp < 0 && p.x < -24) p.x = w + 24; drawFish(p); }
+      for (const p of parts) { p.ph += 0.03 * step; p.x += p.sp * step; p.y += Math.sin(p.ph) * 0.3 * step; if (p.sp > 0 && p.x > w + 24) p.x = -24; else if (p.sp < 0 && p.x < -24) p.x = w + 24; drawFish(p); }
     } else { // mote
       for (const p of parts) {
-        p.tw += 0.04; p.x += p.vx; p.y += p.vy;
+        p.tw += 0.04 * step; p.x += p.vx * step; p.y += p.vy * step;
         if (p.x < 0) p.x = w; else if (p.x > w) p.x = 0;
         if (p.y < 0) p.y = h; else if (p.y > h) p.y = 0;
         ctx.globalAlpha = 0.35 + 0.6 * Math.abs(Math.sin(p.tw));
@@ -3907,7 +3935,12 @@ function makeFrameGate(lowFps, hiFps) {
   resize();
   window.addEventListener('resize', resize);
   window.addEventListener('orientationchange', () => setTimeout(resize, 300));
-  (function loop() { paint(); requestAnimationFrame(loop); })();
+  const pace = makeBgPacer(30);
+  function loop(now) {
+    if (bgVisible()) { const step = pace(now); if (step) paint(step); }
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
 })();
 
 /* ============================================================
@@ -4142,7 +4175,8 @@ if (state.musicOn) {
     ctx.restore();
   }
   let lastPhase = '';
-  function paint(animate) {
+  function paint(animate, step) {
+    step = step || 1;
     ctx.clearRect(0, 0, w, h);
     const ph = phaseInfo();
     // tag the page so CSS can tint the whole background by phase (visible on mobile
@@ -4159,23 +4193,27 @@ if (state.musicOn) {
     // stars (dimmer by day, and dimmer in low zones — they blaze in THE COSMOS)
     const zmul = ZONE_STAR[document.documentElement.dataset.zone] || 1;
     for (const st of stars) {
-      if (animate) { st.y += st.sp; if (st.y > h) { st.y = -2; st.x = Math.random() * w; } st.tw += 0.05; }
+      if (animate) { st.y += st.sp * step; if (st.y > h) { st.y = -2; st.x = Math.random() * w; } st.tw += 0.05 * step; }
       ctx.globalAlpha = Math.min(1, (animate ? 0.45 + 0.55 * Math.abs(Math.sin(st.tw)) : 0.8) * ph.starMul * zmul);
       ctx.fillStyle = st.c;
       ctx.fillRect(st.x | 0, st.y | 0, st.s, st.s);
     }
     ctx.globalAlpha = 1;
   }
-  function loop() {
+  const pace = makeBgPacer(30);
+  function loop(now) {
+    // nothing to show while hidden or diving — skip the full-screen repaint
+    if (!bgVisible()) { requestAnimationFrame(loop); return; }
     // self-heal: mobile browsers can settle the viewport after load without a
     // usable resize event, leaving the canvas 0x0 or stale — fix it every frame
     if (cv.width !== window.innerWidth || cv.height !== window.innerHeight) resize();
     if (fxAnimate()) {
-      paint(true);        // effects on → live twinkle/drift every frame
+      const step = pace(now);      // capped/scaled twinkle+drift (uncapped on desktop)
+      if (step) paint(true, step);
     } else {
       // static stars: the scene only changes when the day/night phase flips or
       // on resize, so redraw then instead of burning a full repaint each frame
-      if (needPaint || phaseInfo().name !== lastPhase) { paint(false); needPaint = false; }
+      if (needPaint || phaseInfo().name !== lastPhase) { paint(false, 1); needPaint = false; }
     }
     requestAnimationFrame(loop);
   }
@@ -4208,18 +4246,24 @@ if (state.musicOn) {
     if (!W || !H) { setTimeout(resize, 250); return; }
     w = cv.width = W; h = cv.height = H; build();
   }
-  function paint() {
-    if (cv.width !== window.innerWidth || cv.height !== window.innerHeight) resize();
-    if (!fxAnimate()) { ctx.clearRect(0, 0, w, h); return; }   // effects off → no weather
+  let painted = false;   // did we draw last frame? lets us stop clearing when idle
+  function paint(step) {
+    step = step || 1;
+    if (cv.width !== window.innerWidth || cv.height !== window.innerHeight) { resize(); painted = true; }
+    const off = !fxAnimate();
     const m = document.documentElement.dataset.weather || 'clear';
-    if (m !== mode) { mode = m; build(); }
+    if (!off && m !== mode) { mode = m; build(); }
+    if (off || m === 'clear') {                  // nothing to draw — clear once, then rest
+      if (painted) { ctx.clearRect(0, 0, w, h); painted = false; }
+      return;
+    }
     ctx.clearRect(0, 0, w, h);
-    if (mode === 'clear') return;
+    painted = true;
     // drifting pixel clouds
     if (clouds.length) {
       ctx.fillStyle = mode === 'storm' ? 'rgba(70,78,104,0.16)' : 'rgba(150,160,190,0.12)';
       clouds.forEach((c) => {
-        c.x += c.sp; if (c.x - c.s > w) c.x = -c.s;
+        c.x += c.sp * step; if (c.x - c.s > w) c.x = -c.s;
         ctx.fillRect(c.x | 0, c.y | 0, c.s, (c.s * 0.4) | 0);
         ctx.fillRect((c.x + c.s * 0.3) | 0, (c.y - c.s * 0.16) | 0, (c.s * 0.5) | 0, (c.s * 0.34) | 0);
       });
@@ -4229,7 +4273,7 @@ if (state.musicOn) {
       ctx.strokeStyle = mode === 'storm' ? 'rgba(150,185,255,0.5)' : 'rgba(130,170,255,0.38)';
       ctx.lineWidth = 2; ctx.beginPath();
       drops.forEach((d) => {
-        d.y += d.sp; d.x += d.sp * 0.3;
+        d.y += d.sp * step; d.x += d.sp * 0.3 * step;
         if (d.y > h) { d.y = -d.len; d.x = Math.random() * w; }
         ctx.moveTo(d.x, d.y); ctx.lineTo(d.x - d.sp * 0.6, d.y - d.len);
       });
@@ -4237,16 +4281,21 @@ if (state.musicOn) {
     }
     // storm lightning flash (visual only — never plays uninvited audio)
     if (mode === 'storm') {
-      if (flash > 0) { ctx.fillStyle = 'rgba(255,255,255,' + (flash * 0.22).toFixed(3) + ')'; ctx.fillRect(0, 0, w, h); flash -= 0.06; }
-      else if (Math.random() < 0.004) flash = 1;
+      if (flash > 0) { ctx.fillStyle = 'rgba(255,255,255,' + (flash * 0.22).toFixed(3) + ')'; ctx.fillRect(0, 0, w, h); flash -= 0.06 * step; }
+      else if (Math.random() < 0.004 * step) flash = 1;
     }
   }
   resize();
   window.addEventListener('resize', resize);
   window.addEventListener('orientationchange', () => setTimeout(resize, 300));
-  // the loop always runs; paint() gates itself on fxAnimate() (honours the
-  // EFFECTS setting / system reduce-motion) and clears when off
-  (function loop() { paint(); requestAnimationFrame(loop); })();
+  // loop skips while hidden/diving and idle-clears on clear weather; paces on
+  // weak devices (desktops stay full-speed) with time-scaled motion
+  const pace = makeBgPacer(30);
+  function loop(now) {
+    if (bgVisible()) { const step = pace(now); if (step) paint(step); }
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
 })();
 
 
