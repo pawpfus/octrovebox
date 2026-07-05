@@ -448,7 +448,12 @@ const fmt = (n) => {
 let lastId = 0;
 function newId() { let id = Date.now(); if (id <= lastId) id = lastId + 1; lastId = id; return id; }
 function catInfo(type, id) {
-  return CATEGORIES[type].find((c) => c.id === id) || { name: id, icon: '❓' };
+  // Known categories are trusted (hard-coded). The fallback name is an unknown
+  // id that could arrive from an imported CSV or a tampered backup, so strip
+  // HTML metacharacters here — this name flows into many innerHTML sinks
+  // (quest log, spending map, PDF, tips) and is the one untrusted path.
+  return (CATEGORIES[type] || []).find((c) => c.id === id)
+    || { name: String(id == null ? '?' : id).replace(/[<>&"']/g, '').slice(0, 40), icon: '❓' };
 }
 function levelFor(income) {
   return Math.max(1, Math.floor(income / 1000) + 1); // +1 level per 1000 XP
@@ -491,6 +496,19 @@ function playerName(k) {
 const txOwner = (t) => (t.owner === 'p2' ? 'p2' : 'p1');
 // keep state.guild well-formed and stamp legacy entries with an owner (schema<3)
 function migrate() {
+  // Normalise the ledger first: a corrupt localStorage or a hand-edited backup
+  // could carry a non-array `transactions`, or rows with a non-numeric amount —
+  // either would crash boot (.forEach on a non-array) or poison every total with
+  // NaN. Coerce here so the rest of the app can trust the shape.
+  if (!Array.isArray(state.transactions)) state.transactions = [];
+  state.transactions = state.transactions
+    .filter((t) => t && typeof t === 'object')
+    .map((t) => {
+      t.amount = Math.abs(Number(t.amount)) || 0;
+      t.type = t.type === 'income' ? 'income' : 'expense';
+      if (typeof t.desc !== 'string') t.desc = t.desc == null ? '' : String(t.desc);
+      return t;
+    });
   if (!state.guild || typeof state.guild !== 'object') state.guild = {};
   if (state.guild.active !== 'p2') state.guild.active = 'p1';
   state.guild.on = !!state.guild.on;
@@ -3793,18 +3811,6 @@ const lowEnd = (() => {
   const coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
   return mem <= 4 || cores <= 4 || (coarse && cores <= 6);
 })();
-// Build a frame gate: returns a fn(ts)->bool that is true only when enough
-// time has passed to paint again. `lowFps` applies on weak devices, `hiFps`
-// otherwise (0 = uncapped). Only use on loops whose motion is time-based (dt),
-// never on frame-counter animations — capping those would slow them down.
-function makeFrameGate(lowFps, hiFps) {
-  const fps = lowEnd ? lowFps : hiFps;
-  if (!fps) return () => true;
-  const interval = 1000 / fps;
-  let prev = -1e9;
-  return (now) => (now - prev < interval ? false : (prev = now, true));
-}
-
 // The three full-screen background canvases only need to paint when someone
 // can actually see them. Skip while the tab is hidden or a full-screen mode
 // (The Deep) covers them — every skipped frame is one fewer full-screen CRT
