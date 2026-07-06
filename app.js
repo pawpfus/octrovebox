@@ -893,8 +893,8 @@ function renderGuild() {
   // team line: combined net + who contributed more this far
   const teamNet = s.p1.net + s.p2.net;
   let lead = 'EVEN MATCH';
-  if (s.p1.net > s.p2.net) lead = playerName('p1') + ' LEADS';
-  else if (s.p2.net > s.p1.net) lead = playerName('p2') + ' LEADS';
+  if (s.p1.net > s.p2.net) lead = escapeHtml(playerName('p1')) + ' LEADS';
+  else if (s.p2.net > s.p1.net) lead = escapeHtml(playerName('p2')) + ' LEADS';
   els.guildTeam.innerHTML = `TEAM NET <span class="${teamNet >= 0 ? 'pos' : 'neg'}">${teamNet >= 0 ? '+' : ''}${fmt(teamNet)}</span> · ${lead}`;
 }
 // quest-log player filter chips (BOTH / P1 / P2)
@@ -903,7 +903,7 @@ function renderPlayerFilter() {
   if (!guildOn()) { els.guildFilters.hidden = true; els.guildFilters.innerHTML = ''; return; }
   els.guildFilters.hidden = false;
   const chip = (val, label, color) =>
-    `<button type="button" class="gfilter-btn${playerFilterVal === val ? ' active' : ''}" data-player="${val}"${color ? ` style="--gf:${color}"` : ''}>${label}</button>`;
+    `<button type="button" class="gfilter-btn${playerFilterVal === val ? ' active' : ''}" data-player="${val}"${color ? ` style="--gf:${color}"` : ''}>${escapeHtml(label)}</button>`;
   els.guildFilters.innerHTML =
     chip('all', 'BOTH', '') +
     chip('p1', playerName('p1'), GUILD_COLORS.p1) +
