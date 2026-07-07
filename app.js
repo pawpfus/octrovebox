@@ -4,6 +4,7 @@
 ============================================================ */
 
 const STORE_KEY = 'coinQuest.v1';
+const BACKUP_KEY = 'coinQuest.v1.bak';   // rolling last-known-good copy, for recovery
 const SCHEMA = 3;               // data schema version (bump when the save shape changes)
 
 const CATEGORIES = {
@@ -391,20 +392,55 @@ async function encryptAndStore(plaintext) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ctBuf = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, cryptoKey, new TextEncoder().encode(plaintext));
   const wrapper = { v: 1, enc: 'aesgcm', salt: b64(cryptoSalt), iv: b64(iv), ct: b64(new Uint8Array(ctBuf)) };
-  localStorage.setItem(STORE_KEY, JSON.stringify(wrapper));
+  writeStore(JSON.stringify(wrapper));
 }
 
-function load() {
+// Durable write: keep the previous good copy as a rollback point, and surface
+// (never swallow) a full-storage failure so the user can export before losing
+// anything. Purely local — no network, no effect on offline behaviour.
+let saveWarned = false;
+function writeStore(value) {
+  let prev = null;
+  try { prev = localStorage.getItem(STORE_KEY); } catch (e) {}
   try {
-    const raw = localStorage.getItem(STORE_KEY);
-    if (!raw) return;
-    const parsed = JSON.parse(raw);
-    if (parsed && parsed.enc === 'aesgcm') { encryptedWrapper = parsed; return; } // need the PIN first
-    state = { ...state, ...parsed };
-  } catch (e) { /* ignore corrupt save */ }
+    localStorage.setItem(STORE_KEY, value);
+  } catch (e) {
+    // setItem is atomic — on quota failure the primary keeps its last good
+    // value, so nothing is corrupted. Warn once so the user can free space.
+    if (!saveWarned) {
+      saveWarned = true;
+      setTimeout(() => { try { showToast('⚠ STORAGE FULL — EXPORT A BACKUP NOW'); } catch (e2) {} }, 0);
+    }
+    return false;
+  }
+  // stash the PREVIOUS good copy for recovery (best-effort; never block the save)
+  if (prev != null && prev !== value) { try { localStorage.setItem(BACKUP_KEY, prev); } catch (e) {} }
+  return true;
+}
+// Read + parse a save slot; null if it's empty or unparseable.
+function readSave(key) {
+  let raw = null;
+  try { raw = localStorage.getItem(key); } catch (e) { return null; }
+  if (!raw) return null;
+  try { return { raw, parsed: JSON.parse(raw) }; } catch (e) { return null; }
+}
+function applyLoaded(parsed) {
+  if (parsed && parsed.enc === 'aesgcm') { encryptedWrapper = parsed; return; } // need the PIN first
+  state = { ...state, ...parsed };
+}
+function load() {
+  const primary = readSave(STORE_KEY);
+  if (primary) { applyLoaded(primary.parsed); return; }
+  // primary missing or corrupt — recover from the rolling backup instead of
+  // silently booting empty (which would wipe the ledger)
+  const backup = readSave(BACKUP_KEY);
+  if (!backup) return;                                        // fresh install → normal empty start
+  applyLoaded(backup.parsed);
+  try { localStorage.setItem(STORE_KEY, backup.raw); } catch (e) {}   // heal the primary slot
+  setTimeout(() => { try { showToast('✓ RECOVERED YOUR LAST SAVE'); } catch (e2) {} }, 1200);
 }
 function save() {
-  if (!cryptoKey) { localStorage.setItem(STORE_KEY, JSON.stringify(state)); return; }
+  if (!cryptoKey) { writeStore(JSON.stringify(state)); return; }
   // snapshot now (state may mutate before the async write lands) and chain the
   // writes so concurrent saves can't race — last write wins
   const snapshot = JSON.stringify(state);
@@ -3101,6 +3137,11 @@ function resetAll() {
   if (!confirm('ERASE YOUR ENTIRE SAVE FILE?\nThis cannot be undone.')) return;
   state.transactions = [];
   save();
+  // an explicit erase must not be resurrected from the rolling backup — drop it
+  // now (plaintext write is sync) and again once the encrypted chain lands
+  const dropBackup = () => { try { localStorage.removeItem(BACKUP_KEY); } catch (e) {} };
+  dropBackup();
+  saveChain.then(dropBackup);
   sfx.delete();
   showToast('SAVE FILE ERASED. FRESH START!');
   renderAll();
@@ -3220,6 +3261,9 @@ async function enablePin(pin) {
     cryptoKey = await deriveKey(pin, cryptoSalt);
   }
   save();                                   // encrypts now if a key was derived
+  // the first encrypted save copies the OLD plaintext primary into the backup —
+  // purge it so no readable copy of the data lingers at rest
+  if (cryptoKey) saveChain.then(() => { try { localStorage.removeItem(BACKUP_KEY); } catch (e) {} });
   sfx.victory(); hideLock(); renderPinButtons();
   showToast(CRYPTO_OK ? '🔒 PIN LOCK ON — DATA ENCRYPTED' : '🔒 PIN LOCK ON');
   if (lock.onSet) lock.onSet();
@@ -3227,7 +3271,9 @@ async function enablePin(pin) {
 // turn the lock off: drop the key so the next save() writes plain text
 function disablePin() {
   state.pinHash = null; cryptoKey = null; cryptoSalt = null;
-  save(); renderPinButtons();
+  save();
+  try { localStorage.removeItem(BACKUP_KEY); } catch (e) {}  // drop the now-stale encrypted backup
+  renderPinButtons();
 }
 function lockKey(k) {
   if (k === 'cancel') { if (lock.mode === 'set') { hideLock(); sfx.click(); } return; }
@@ -3315,6 +3361,7 @@ els.lockForgot.addEventListener('click', () => {
   // (If you kept a backup file, you can restore it after starting fresh.)
   if (confirm('Forgot your PIN?\n\nYour save is locked for your privacy and CANNOT be opened without it.\nThe only option is to ERASE this save and start fresh.\n\nErase now?')) {
     localStorage.removeItem(STORE_KEY);
+    localStorage.removeItem(BACKUP_KEY);   // else the encrypted backup re-gates on reload
     location.reload();
   }
 });
@@ -3661,6 +3708,17 @@ function init() {
   if (state.pinHash) showLock('unlock'); // legacy hash-gate (plaintext save + PIN)
 }
 init();
+
+/* ---- Durability: ask the browser to KEEP our data ----
+   Guards against eviction under storage pressure and Safari's 7-day clear of
+   un-installed sites — the biggest cause of silent data loss for a local-only
+   app. Auto-granted once installed as a PWA. Local API: no network, no effect
+   on the offline cache. */
+if (navigator.storage && navigator.storage.persist) {
+  navigator.storage.persisted()
+    .then((already) => already || navigator.storage.persist())
+    .catch(() => {});
+}
 
 /* ---- PWA: service worker + "update ready" banner ---- */
 if ('serviceWorker' in navigator) {
