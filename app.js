@@ -266,6 +266,7 @@ const els = {
   reset: $('resetBtn'), toast: $('toast'),
   exportBtn: $('exportBtn'), printReport: $('printReport'),
   updateBar: $('updateBar'), updateBtn: $('updateBtn'),
+  installBar: $('installBar'), installBarBtn: $('installBarBtn'), installBarX: $('installBarX'),
   backupBtn: $('backupBtn'), restoreBtn: $('restoreBtn'), restoreInput: $('restoreInput'),
   // boss / budget
   bossPanel: $('bossPanel'), bossTitle: $('bossTitle'), bossSprite: $('bossSprite'),
@@ -682,7 +683,8 @@ function renderStats(prevLevel) {
 
   if (prevLevel !== undefined && level > prevLevel) {
     sfx.levelup();
-    showToast('★ LEVEL UP! ★  YOU REACHED LV.' + level);
+    showToast('🍄 LEVEL UP! YOU REACHED LV.' + level);
+    levelUpPop();
   }
 }
 
@@ -2313,6 +2315,16 @@ function floatXp(amount) {
   row.appendChild(pop);
   setTimeout(() => pop.remove(), 1200);
 }
+// 🍄 power-up burst on level-up — the classic 8-bit "you grew" beat
+function levelUpPop() {
+  const row = document.querySelector('.xp-row');
+  if (!row) return;
+  const pop = document.createElement('span');
+  pop.className = 'lvlup-pop';
+  pop.textContent = '🍄';
+  row.appendChild(pop);
+  setTimeout(() => pop.remove(), 1100);
+}
 // coins fly from the form area up into the balance card (on income)
 function flyCoinsTo(el, n = 6) {
   if (!el) return;
@@ -2799,6 +2811,7 @@ function addTx(e) {
   if (currentType === 'expense') hitBoss(amount); // boss takes a hit
   bumpCombo();       // rapid-logging combo multiplier
   maybeEncounter();  // a chance at a random RPG event
+  if (window.maybeShowInstallBanner) window.maybeShowInstallBanner(); // nudge to install once engaged
 
   els.form.reset();
   setDateToday();
@@ -3773,6 +3786,7 @@ if ('serviceWorker' in navigator) {
 ============================================================ */
 (function pwaInstall() {
   const btn = els.installBtn, done = els.installDone;
+  const bar = els.installBar, barBtn = els.installBarBtn, barX = els.installBarX;
   if (!btn) return;
 
   // already running as an installed app?
@@ -3781,28 +3795,52 @@ if ('serviceWorker' in navigator) {
     window.navigator.standalone === true;
 
   let deferred = null;
+  const DISMISS_KEY = 'octroInstallHidden';
+  const dismissed = () => { try { return localStorage.getItem(DISMISS_KEY) === '1'; } catch (e) { return false; } };
+
+  // Surface the banner only to an ENGAGED player (logged ≥1 entry) who hasn't
+  // dismissed it — never nag a brand-new visitor or stack on the update bar.
+  // Exposed so the add-entry flow can re-check the moment they log something.
+  function maybeShowInstallBanner() {
+    if (!bar || !deferred || standalone() || dismissed()) return;
+    if (!(state.transactions && state.transactions.length >= 1)) return;
+    if (els.updateBar && !els.updateBar.hidden) return;
+    bar.hidden = false;
+  }
+  window.maybeShowInstallBanner = maybeShowInstallBanner;
+
+  async function runInstall(trigger) {
+    if (!deferred) return;
+    if (trigger) trigger.disabled = true;
+    deferred.prompt();
+    try { await deferred.userChoice; } catch (_) {}
+    deferred = null;
+    btn.hidden = true;
+    if (bar) bar.hidden = true;
+    if (trigger) trigger.disabled = false;
+  }
 
   // chromium fires this when the app meets installability criteria
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();          // stop the mini-infobar; we drive it ourselves
     deferred = e;
     if (!standalone()) btn.hidden = false;
+    maybeShowInstallBanner();
   });
 
-  btn.addEventListener('click', async () => {
-    if (!deferred) return;
-    btn.disabled = true;
-    deferred.prompt();
-    try { await deferred.userChoice; } catch (_) {}
-    deferred = null;
-    btn.hidden = true;
-    btn.disabled = false;
+  btn.addEventListener('click', () => runInstall(btn));
+  if (barBtn) barBtn.addEventListener('click', () => runInstall(barBtn));
+  if (barX) barX.addEventListener('click', () => {
+    if (bar) bar.hidden = true;
+    try { localStorage.setItem(DISMISS_KEY, '1'); } catch (e) {}
+    if (sfx.click) sfx.click();
   });
 
   // fired after a successful install (button + browser UI)
   window.addEventListener('appinstalled', () => {
     deferred = null;
     btn.hidden = true;
+    if (bar) bar.hidden = true;
     if (done) done.hidden = false;
     if (typeof showToast === 'function') showToast('📲 OCTROVEBOX INSTALLED!');
   });

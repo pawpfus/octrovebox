@@ -14,7 +14,7 @@
   <title>OCTROVEBOX — 8-Bit Finance Tracker</title>
 
   <!-- PWA: installable app -->
-  <link rel="manifest" href="manifest.webmanifest?v=107" />
+  <link rel="manifest" href="manifest.webmanifest?v=108" />
   <meta name="theme-color" content="#0b0b1f" />
   <meta name="description"
     content="Track your money like a retro NES adventure. Earn gold, fight the Budget Boss, and complete savings quests." />
@@ -26,7 +26,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=72" />
   <link rel="preload" href="fonts/press-start-2p-latin.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="fonts/vt323-latin.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="styles.css?v=189" />
+  <link rel="stylesheet" href="styles.css?v=191" />
 </head>
 
 <body>
@@ -34,6 +34,13 @@
   <div class="update-bar" id="updateBar" hidden>
     <span>★ NEW VERSION READY</span>
     <button type="button" id="updateBtn">⮞ REFRESH</button>
+  </div>
+
+  <!-- install nudge — surfaces the captured install prompt to engaged players -->
+  <div class="update-bar install-bar" id="installBar" hidden>
+    <span>📲 INSTALL OCTROVEBOX — HOME-SCREEN APP, FULLY OFFLINE</span>
+    <button type="button" id="installBarBtn">INSTALL</button>
+    <button type="button" class="install-x" id="installBarX" title="Not now">✕</button>
   </div>
 
   <!-- world-zone biome ground (behind the starfield) -->
@@ -781,7 +788,7 @@
     </div>
   </div>
 
-  <script src="app.js?v=183"></script>
+  <script src="app.js?v=185"></script>
 </body>
 
 </html>
