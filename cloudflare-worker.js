@@ -13,17 +13,27 @@
 ============================================================ */
 
 // Locked to the live Octrovebox site so the worker only serves your own
-// visitors and can't be reused as a public proxy. Add more origins (e.g. a
-// Pages/preview/custom domain) to this list as needed; use ['*'] only while
-// testing. Requests from other origins fall back to the first allowed origin.
-const ALLOWED_ORIGINS = ['https://pawpfus.github.io'];
+// visitors and can't be reused as a public proxy. Exact origins go in
+// ALLOWED_ORIGINS; ALLOWED_ORIGIN_SUFFIXES matches any subdomain of a host
+// (covers Vercel production + every preview deploy at *.vercel.app). Use
+// ['*'] only while testing. Unknown origins fall back to the first allowed one.
+const ALLOWED_ORIGINS = ['https://pawpfus.github.io', 'https://octrovebox.vercel.app'];
+const ALLOWED_ORIGIN_SUFFIXES = ['.vercel.app'];
 // Only these hosts may be fetched — prevents your worker becoming an open proxy.
 const ALLOWED_HOSTS = ['query1.finance.yahoo.com', 'query2.finance.yahoo.com'];
+
+function isAllowedOrigin(origin) {
+  if (ALLOWED_ORIGINS.includes(origin)) return true;
+  try {
+    const h = new URL(origin);
+    return h.protocol === 'https:' && ALLOWED_ORIGIN_SUFFIXES.some((s) => h.hostname.endsWith(s));
+  } catch (e) { return false; }
+}
 
 function corsHeaders(origin) {
   const allow = ALLOWED_ORIGINS.includes('*')
     ? '*'
-    : (ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0]);
+    : (isAllowedOrigin(origin) ? origin : ALLOWED_ORIGINS[0]);
   return {
     'access-control-allow-origin': allow,
     'access-control-allow-methods': 'GET, OPTIONS',

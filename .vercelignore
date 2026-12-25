@@ -1,0 +1,10 @@
+# Dev/build tooling — not part of the deployed static app
+.claude/
+dist/
+build.ps1
+generate-icons.ps1
+wrangler.toml
+cloudflare-worker.js
+PROXY-SETUP.md
+octrovebox-backup-*.json
+coin-quest-backup-*.json

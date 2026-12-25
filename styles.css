@@ -111,7 +111,7 @@ body {
   min-height: 100vh;
   padding: 24px 16px 48px;
   -webkit-font-smoothing: none;
-  image-rendering: pixelated;
+  image-rendering: -moz-crisp-edges; image-rendering: crisp-edges; image-rendering: pixelated;
   line-height: 1.6;
   overflow-x: hidden;
 }
@@ -202,7 +202,7 @@ h1 {
   top: -2px;
   width: 42px;
   height: 42px;
-  image-rendering: pixelated;
+  image-rendering: -moz-crisp-edges; image-rendering: crisp-edges; image-rendering: pixelated;
   filter: drop-shadow(3px 3px 0 var(--shadow));
   animation: hover 2.2s ease-in-out infinite;
   cursor: pointer;            /* pokeable — see app.js */
@@ -1885,6 +1885,7 @@ select {
   filter: drop-shadow(0 0 7px rgba(176, 107, 255, .8)) drop-shadow(2px 2px 0 var(--shadow));
   animation: orbPulse 2.6s ease-in-out infinite;
 }
+.orb-ball .orb-pix { width: 44px; height: 44px; display: block; }
 
 @keyframes orbPulse {
 
@@ -3470,7 +3471,7 @@ html[data-zone="undersea"] .bubbles { display: block; animation: bubbleRise 14s 
 .ob-logo {
   width: 78px;
   height: 78px;
-  image-rendering: pixelated;
+  image-rendering: -moz-crisp-edges; image-rendering: crisp-edges; image-rendering: pixelated;
   vertical-align: middle;
   filter: drop-shadow(3px 3px 0 var(--shadow));
 }
@@ -3528,7 +3529,7 @@ html[data-zone="undersea"] .bubbles { display: block; animation: bubbleRise 14s 
   position: relative; flex: 0 0 auto;
   width: 44px; height: 44px; display: grid; place-items: center;
 }
-.pe-octo { width: 36px; height: 36px; border-radius: 8px; image-rendering: pixelated; filter: drop-shadow(0 0 7px rgba(95,208,255,0.85)); animation: peBob 2.4s ease-in-out infinite; }
+.pe-octo { width: 36px; height: 36px; border-radius: 8px; image-rendering: -moz-crisp-edges; image-rendering: crisp-edges; image-rendering: pixelated; filter: drop-shadow(0 0 7px rgba(95,208,255,0.85)); animation: peBob 2.4s ease-in-out infinite; }
 .pe-ring { position: absolute; inset: 0; border: 2px solid #5fd0ff; border-radius: 50%; opacity: 0; animation: peRing 2.6s ease-out infinite; }
 .pe-ring.r2 { animation-delay: 1.3s; }
 @keyframes peBob { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-4px) } }
@@ -3718,6 +3719,30 @@ body.deep-open { overflow: hidden; }
 .bot-outlook .bo-f.warn { color: #ffd23f; border-color: rgba(255,210,63,.35); }
 .bot-outlook .bo-read { font-family: 'VT323', monospace; font-size: 14px; line-height: 1.5; letter-spacing: .3px; margin: 8px 0 6px; }
 .bot-outlook .bo-note { font-size: 7px; opacity: .55; letter-spacing: .3px; margin: 0; }
+
+/* RISK LENS — plain-language risk read under the outlook */
+.bot-risk { background: rgba(0,0,0,.28); border: 2px solid rgba(255,111,145,.24); border-radius: 8px; padding: 10px; margin: 4px 0 10px; }
+.bot-risk .br-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.bot-risk .br-title { font-size: 9px; letter-spacing: .5px; color: var(--gold); }
+.bot-risk .br-level { font-size: 9px; padding: 3px 7px; border-radius: 5px; border: 2px solid currentColor; }
+.bot-risk .br-level.good { color: #5fe6a8; }
+.bot-risk .br-level.warn { color: #ffd23f; }
+.bot-risk .br-level.bad { color: #ff6f8c; }
+.bot-risk .br-meter { height: 8px; background: rgba(255,255,255,.1); border-radius: 4px; overflow: hidden; margin: 8px 0 6px; }
+.bot-risk .br-meter i { display: block; height: 100%; border-radius: 4px; }
+.bot-risk .br-meter i.good { background: #5fe6a8; }
+.bot-risk .br-meter i.warn { background: #ffd23f; }
+.bot-risk .br-meter i.bad { background: #ff6f8c; }
+.bot-risk .br-mean { font-family: 'VT323', monospace; font-size: 14px; line-height: 1.4; letter-spacing: .3px; margin: 2px 0 8px; opacity: .92; }
+.bot-risk .br-factors { display: flex; flex-direction: column; gap: 7px; margin: 6px 0; }
+.bot-risk .br-f { display: flex; align-items: flex-start; gap: 8px; }
+.bot-risk .br-f-ico { flex: none; width: 22px; height: 22px; display: grid; place-items: center; font-size: 13px; border-radius: 5px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12); }
+.bot-risk .br-f-ico.good { border-color: rgba(95,230,168,.4); }
+.bot-risk .br-f-ico.warn { border-color: rgba(255,210,63,.4); }
+.bot-risk .br-f-ico.bad { border-color: rgba(255,111,145,.4); }
+.bot-risk .br-f-txt { font-family: 'VT323', monospace; font-size: 14px; line-height: 1.4; letter-spacing: .3px; }
+.bot-risk .br-f-txt b { font-family: 'Press Start 2P', monospace; font-size: 8px; letter-spacing: .3px; color: var(--gold); }
+.bot-risk .br-rule { font-family: 'VT323', monospace; font-size: 14px; line-height: 1.4; letter-spacing: .3px; margin: 8px 0 0; padding-top: 7px; border-top: 1px solid rgba(255,255,255,.1); opacity: .88; }
 
 .bot-foot { font-size: 8px; opacity: .55; margin-top: 10px; text-align: center; letter-spacing: .3px; }
 
@@ -4017,7 +4042,7 @@ body { padding-bottom: 84px; }
   background: var(--panel);
   border: 3px solid var(--shadow);
   box-shadow: 4px 4px 0 var(--shadow);
-  image-rendering: pixelated;
+  image-rendering: -moz-crisp-edges; image-rendering: crisp-edges; image-rendering: pixelated;
 }
 
 .tab-btn {
@@ -4034,8 +4059,9 @@ body { padding-bottom: 84px; }
   transition: transform .08s, background .12s, color .12s;
 }
 .tab-btn:active { transform: translate(1px, 1px); }
-.tab-ico { font-size: 16px; line-height: 1; filter: grayscale(.5) brightness(.85); transition: filter .12s; }
-.tab-octo { width: 18px; height: 18px; image-rendering: pixelated; object-fit: contain; }
+.tab-ico { font-size: 16px; line-height: 1; opacity: .72; transition: opacity .12s, filter .12s; }
+.tab-ico .pix-ico { width: 20px; height: 20px; display: block; }
+.tab-octo { width: 18px; height: 18px; image-rendering: -moz-crisp-edges; image-rendering: crisp-edges; image-rendering: pixelated; object-fit: contain; }
 .tab-lbl { font-size: 7px; letter-spacing: .5px; }
 
 .tab-btn.is-on {
@@ -4043,7 +4069,7 @@ body { padding-bottom: 84px; }
   color: var(--shadow);
   box-shadow: inset 0 -3px 0 rgba(0,0,0,.22);
 }
-.tab-btn.is-on .tab-ico { filter: none; transform: translateY(-1px); }
+.tab-btn.is-on .tab-ico { filter: none; opacity: 1; transform: translateY(-1px); }
 .tab-btn.is-on .tab-lbl { color: var(--shadow); }
 
 /* the bar belongs to the main view only — hide it inside fullscreen modes */
@@ -4052,5 +4078,6 @@ body.print-mode .tabbar { display: none; }
 
 @media (max-width: 380px) {
   .tab-ico { font-size: 14px; }
+  .tab-ico .pix-ico { width: 17px; height: 17px; }
   .tab-lbl { font-size: 6px; }
 }

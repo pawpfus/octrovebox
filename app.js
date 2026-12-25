@@ -3928,6 +3928,14 @@ function makeBgPacer(lowFps) {
     return step;
   };
 }
+// Backing-store scale for the full-screen background canvases: crisp on hi-DPI
+// screens, but pinned to 1x on weak hardware so the extra fill-rate never
+// reintroduces the lag the pacing above exists to prevent. The canvases keep
+// drawing in CSS pixels; a setTransform(dpr,…) in each resize() maps those onto
+// the denser backing store, and the self-heal checks compare the logical size.
+function bgDpr() {
+  return lowEnd ? 1 : Math.min(2, window.devicePixelRatio || 1);
+}
 
 /* ============================================================
    THEMED AMBIENT FLOATS — particles that match the active zone:
@@ -3983,7 +3991,10 @@ function makeBgPacer(lowFps) {
   function resize() {
     const W = window.innerWidth, H = window.innerHeight;
     if (!W || !H) { setTimeout(resize, 250); return; }
-    w = cv.width = W; h = cv.height = H; build();
+    const dpr = bgDpr();
+    w = W; h = H; cv.width = W * dpr; cv.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    build();
   }
   function drawFish(p) {
     const d = p.sp > 0 ? 1 : -1, x = p.x | 0, y = p.y | 0, s = p.sz;
@@ -3999,7 +4010,7 @@ function makeBgPacer(lowFps) {
   let painted = false;   // did we draw last frame? lets us stop clearing when idle
   function paint(step) {
     step = step || 1;
-    if (cv.width !== window.innerWidth || cv.height !== window.innerHeight) { resize(); painted = true; }
+    if (w !== window.innerWidth || h !== window.innerHeight) { resize(); painted = true; }
     const off = !fxAnimate();
     const z = document.documentElement.dataset.zone || '';
     if (!off && z !== key) { key = z; mode = MODES[z] || null; build(); }
@@ -4229,8 +4240,9 @@ if (state.musicOn) {
   function resize() {
     const W = window.innerWidth, H = window.innerHeight;
     if (!W || !H) { setTimeout(resize, 250); return; } // mobile viewport not ready yet — retry
-    w = cv.width = W;
-    h = cv.height = H;
+    const dpr = bgDpr();
+    w = W; h = H; cv.width = W * dpr; cv.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     needPaint = true;
     let count = Math.max(28, Math.round((w * h) / 14000));
     if (lowEnd) count = Math.max(18, Math.round(count * 0.55));
@@ -4308,7 +4320,7 @@ if (state.musicOn) {
     if (!bgVisible()) { requestAnimationFrame(loop); return; }
     // self-heal: mobile browsers can settle the viewport after load without a
     // usable resize event, leaving the canvas 0x0 or stale — fix it every frame
-    if (cv.width !== window.innerWidth || cv.height !== window.innerHeight) resize();
+    if (w !== window.innerWidth || h !== window.innerHeight) resize();
     if (fxAnimate()) {
       const step = pace(now);      // capped/scaled twinkle+drift (uncapped on desktop)
       if (step) paint(true, step);
@@ -4346,12 +4358,15 @@ if (state.musicOn) {
   function resize() {
     const W = window.innerWidth, H = window.innerHeight;
     if (!W || !H) { setTimeout(resize, 250); return; }
-    w = cv.width = W; h = cv.height = H; build();
+    const dpr = bgDpr();
+    w = W; h = H; cv.width = W * dpr; cv.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    build();
   }
   let painted = false;   // did we draw last frame? lets us stop clearing when idle
   function paint(step) {
     step = step || 1;
-    if (cv.width !== window.innerWidth || cv.height !== window.innerHeight) { resize(); painted = true; }
+    if (w !== window.innerWidth || h !== window.innerHeight) { resize(); painted = true; }
     const off = !fxAnimate();
     const m = document.documentElement.dataset.weather || 'clear';
     if (!off && m !== mode) { mode = m; build(); }
@@ -4429,6 +4444,7 @@ if (state.musicOn) {
   const elChart = document.getElementById('botChart');
   const elStats = document.getElementById('botStats');
   const elOutlook = document.getElementById('botOutlook');
+  const elRisk = document.getElementById('botRisk');
   const elLog = document.getElementById('botLog');
 
   const START_CASH = 10000;     // virtual paper capital
@@ -4697,6 +4713,64 @@ if (state.musicOn) {
       `<p class="bo-note">📚 A read of past price action only — not a prediction or financial advice.</p>`;
   }
 
+  /* ---- RISK LENS: translates the raw volatility / drawdown numbers into a
+     plain-language read of how risky this looks, in everyday money terms, so a
+     beginner can actually feel the risk. Educational only — reinforces that the
+     Bot Lab is paper trading, never real orders. ---- */
+  function riskRule(lvl) {
+    if (lvl >= 3) return "🎯 Rule of thumb: never put in money you'll need within 3–5 years — swings this big take time to recover.";
+    if (lvl >= 2) return '🎯 Rule of thumb: bigger possible gains always come with bigger possible drops. There is no free lunch.';
+    if (lvl >= 1) return "🎯 Rule of thumb: don't put everything in one basket — spreading out softens your worst days.";
+    return "🎯 Rule of thumb: past results don't predict the future. Treat this as practice, not a promise.";
+  }
+  function renderRiskLens(a, res, ccy) {
+    if (!elRisk) return;
+    const fmtMoney = (v) => money(v, ccy, false);   // always plain cash, even for an index
+    const vol = a.volPct;        // typical daily move, %
+    const dd = res.mdd;          // worst peak-to-trough fall, %
+    // combined 0..100 risk score: how bouncy day-to-day + how deep the worst fall
+    const score = clamp(vol * 13 + dd * 1.3, 0, 100);
+    const lvl = score >= 75 ? 3 : score >= 50 ? 2 : score >= 25 ? 1 : 0;  // LOW·MODERATE·HIGH·VERY HIGH
+    const LABELS = ['LOW RISK', 'MODERATE RISK', 'HIGH RISK', 'VERY HIGH RISK'];
+    const TONES = ['good', 'warn', 'bad', 'bad'];
+    const MEAN = [
+      'Calm enough to sleep on — small, slow moves.',
+      'Real ups and downs. Fine for long-term money you can leave alone.',
+      "Big, fast swings. Only money you won't miss for years.",
+      'Wild ride — it can fall hard and stay down a long time.',
+    ];
+    // everyday-money translation on a relatable stake
+    const stake = ccy === 'IDR' ? 1000000 : 1000;
+    const swing = stake * vol / 100;
+    const worstLeft = stake * (1 - dd / 100);
+    const volPlain = vol >= 3 ? 'jumps around a lot' : vol >= 1.5 ? 'moves a fair bit' : 'stays fairly steady';
+    const factors = [
+      ['🎢', 'DAY-TO-DAY SWING',
+        `Price ${volPlain} — about ${vol.toFixed(1)}% a day. On ${fmtMoney(stake)} that is roughly ±${fmtMoney(swing)} on a normal day.`,
+        volWord(vol)[1] || 'good'],
+      ['🕳️', 'WORST FALL HERE',
+        `Its deepest drop here was ${dd.toFixed(0)}%. ${fmtMoney(stake)} would have sunk to about ${fmtMoney(worstLeft)} before recovering — could you hold through that?`,
+        dd >= 25 ? 'bad' : dd >= 12 ? 'warn' : 'good'],
+    ];
+    if (res.rt) {
+      const perTen = Math.max(0, Math.min(10, Math.round(res.winRate / 10)));
+      factors.push(['🎯', 'BOT HIT RATE',
+        `${perTen} of every 10 bot trades ended in profit — so losing trades are normal, not a glitch.`,
+        res.winRate >= 50 ? 'good' : 'warn']);
+    }
+    elRisk.innerHTML =
+      `<div class="br-head"><span class="br-title">🛡️ RISK LENS</span>` +
+      `<span class="br-level ${TONES[lvl]}">${LABELS[lvl]}</span></div>` +
+      `<div class="br-meter"><i class="${TONES[lvl]}" style="width:${score.toFixed(0)}%"></i></div>` +
+      `<p class="br-mean">${escapeHtml(MEAN[lvl])}</p>` +
+      `<div class="br-factors">` +
+        factors.map(([ico, k, txt, tone]) =>
+          `<div class="br-f"><span class="br-f-ico ${tone}">${ico}</span>` +
+          `<span class="br-f-txt"><b>${k}</b> — ${escapeHtml(txt)}</span></div>`).join('') +
+      `</div>` +
+      `<p class="br-rule">${escapeHtml(riskRule(lvl))}</p>`;
+  }
+
   /* ---- data: real history per market, synthetic fallback when unreachable ---- */
   async function timedFetch(url, opts) {
     const ctrl = new AbortController();
@@ -4902,8 +4976,10 @@ if (state.musicOn) {
       statCard('WIN RATE', res.rt ? Math.round(res.winRate) + '%' : '—') +
       statCard('MAX DROP', '-' + res.mdd.toFixed(0) + '%', 'bad');
 
-    // AI market outlook — a plain-language read of the current trend
-    renderOutlook(analyze(series), fmtP, item.sym);
+    // AI market outlook + plain-language risk read — share one analysis pass
+    const outlook = analyze(series);
+    renderOutlook(outlook, fmtP, item.sym);
+    renderRiskLens(outlook, res, ccy);
 
     // recent trade log (latest first)
     const recent = res.trades.slice(-6).reverse();
