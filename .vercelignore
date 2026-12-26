@@ -8,3 +8,6 @@ cloudflare-worker.js
 PROXY-SETUP.md
 octrovebox-backup-*.json
 coin-quest-backup-*.json
+
+# font build source
+tools/

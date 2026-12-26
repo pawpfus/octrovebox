@@ -512,6 +512,10 @@ function gainXp(amount) {
   addXp(amount); save();
   renderStats(prev);
 }
+// Meters are drawn as 8px blocks with 2px gaps. Snap a fill to whole blocks so it
+// never ends mid-cell; browsers without CSS round() just get the plain width.
+const BLOCKS_OK = !!(window.CSS && CSS.supports && CSS.supports('width', 'round(up, 50%, 10px)'));
+const barW = (pct) => (BLOCKS_OK && pct > 0 && pct < 100 ? 'round(up, ' + pct + '%, 10px)' : pct + '%');
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 // effective date of an entry — uses the editable `date`, falling back to id (old entries)
 const txDate = (t) => t.date || t.id;
@@ -674,7 +678,7 @@ function renderStats(prevLevel) {
 
   // XP bar: progress through the current level (1000 XP per level; income + action XP)
   const xpInto = totalXp() % 1000;
-  els.xpFill.style.width = (xpInto / 1000 * 100) + '%';
+  els.xpFill.style.width = barW(xpInto / 1000 * 100);
   els.xpNext.textContent = Math.floor(xpInto) + ' / 1000 XP';
 
   [els.balance, els.income, els.expense].forEach((el) => {
@@ -783,11 +787,11 @@ function renderCats() {
     row.className = 'cat-row';
     row.innerHTML = `
       <span class="cat-name"><span class="cat-slot" style="border-color:${color}">${c.icon}</span><span class="cat-label">${c.name}${i === 0 ? ' <span class="cat-crown">👑</span>' : ''}</span></span>
-      <span class="cat-track"><span class="cat-fill" style="background-image:linear-gradient(90deg, ${color}, ${color}aa)"></span></span>
+      <span class="cat-track"><span class="cat-fill" style="background-color:${color}"></span></span>
       <span class="cat-amt" style="color:${color}">${fmt(amt)}<span class="cat-share">${share}%</span></span>
     `;
     els.catBars.appendChild(row);
-    requestAnimationFrame(() => { row.querySelector('.cat-fill').style.width = pct + '%'; });
+    requestAnimationFrame(() => { row.querySelector('.cat-fill').style.width = barW(pct); });
   });
 }
 
@@ -811,7 +815,7 @@ function renderBudget() {
   const remaining = state.budget - spent;
   const pct = clamp((remaining / state.budget) * 100, 0, 100);
 
-  els.hpFill.style.width = (remaining <= 0 ? 100 : pct) + '%';
+  els.hpFill.style.width = barW(remaining <= 0 ? 100 : pct);
 
   let cls, sprite, name, text, over = false;
   if (remaining <= 0) {
@@ -877,7 +881,7 @@ function renderGoal() {
   const pct = clamp((saved / target) * 100, 0, 100);
   const done = saved >= target;
 
-  els.goalFill.style.width = pct + '%';
+  els.goalFill.style.width = barW(pct);
   els.goalName.textContent = (guildOn() ? '⚔ ' : '') + state.goal.name;
   els.goalPanel.classList.toggle('complete', done);
   renderGoalCoop(true);
@@ -956,7 +960,7 @@ function setGuildLabel() {
 function hpState(pct, over) {
   if (over)      return { cls: 'hp-dead',   hex: '#ff5d5d' };
   if (pct <= 20) return { cls: 'hp-danger', hex: '#ff5d5d' };
-  if (pct <= 50) return { cls: 'hp-warn',   hex: '#ffd23f' };
+  if (pct <= 50) return { cls: 'hp-warn',   hex: '#ff9f1c' };
   return                { cls: 'hp-ok',     hex: '#4be35a' };
 }
 
@@ -997,7 +1001,7 @@ function renderMiniBosses() {
       `;
       els.mbossList.appendChild(row);
       requestAnimationFrame(() => {
-        row.querySelector('.mboss-bar-fill').style.width = (over ? 100 : pct) + '%';
+        row.querySelector('.mboss-bar-fill').style.width = barW(over ? 100 : pct);
       });
     });
 }
@@ -1413,7 +1417,7 @@ function renderJars() {
         <span class="jar-pct">${Math.round(pct)}%</span>
         <button type="button" class="jar-del" data-id="${j.id}" title="Remove">✕</button>
       </div>
-      <div class="jar-bar"><span class="jar-fill" style="width:${pct}%"></span><span class="jar-txt">${fmt(saved)} / ${fmt(target)}</span></div>
+      <div class="jar-bar"><span class="jar-fill" style="width:${barW(pct)}"></span><span class="jar-txt">${fmt(saved)} / ${fmt(target)}</span></div>
       <div class="jar-actions">
         <div class="jar-amt"><span class="dollar2">${sym}</span><input type="number" min="0.01" step="0.01" class="jar-dep-input" placeholder="AMOUNT" /></div>
         <button type="button" class="jar-dep" data-id="${j.id}">＋ FILL</button>
@@ -1498,7 +1502,7 @@ function renderJars() {
     if (!p) { sfx.error(); shake(form); return; }
     state.transactions.push(makeTx(p));
     learnCategory(p.desc, p.type, p.category);
-    save();
+    save(); saveBlink();
     p.type === 'income' ? sfx.coin() : sfx.spend();
     renderAll();
     if (p.type === 'income') flyCoinsTo(els.balanceCard); else hitBoss(p.amount);
@@ -1928,7 +1932,7 @@ function renderQuests() {
       <span class="q-body">
         <span class="q-name">${c.name}</span>
         <span class="q-desc">${c.desc}</span>
-        <span class="q-track"><span class="q-fill" style="width:${pct}%"></span></span>
+        <span class="q-track"><span class="q-fill" style="width:${barW(pct)}"></span></span>
       </span>
       <span class="q-status">${done ? 'DONE' : pct + '%'}</span>`;
     els.questList.appendChild(row);
@@ -2218,7 +2222,7 @@ function renderBounties() {
       <span class="bn-body">
         <span class="bn-name">${b.name}</span>
         <span class="bn-desc">${b.desc}</span>
-        <span class="bn-track"><span class="bn-fill" style="width:${pct}%"></span></span>
+        <span class="bn-track"><span class="bn-fill" style="width:${barW(pct)}"></span></span>
       </span>
       <span class="bn-status">${done ? 'DONE' : pct + '%'}</span>`;
     els.bountyList.appendChild(row);
@@ -2768,7 +2772,7 @@ function addTx(e) {
     if (tx) { tx.type = currentType; tx.desc = desc; tx.amount = amount; tx.category = els.category.value; tx.date = pickerDate; }
     learnCategory(desc, currentType, els.category.value);
     editingId = null;
-    save(); sfx.click();
+    save(); saveBlink(); sfx.click();
     renderAll();
     els.form.reset(); setDateToday();
     catTouched = false; if (els.catAutoHint) els.catAutoHint.hidden = true;
@@ -2803,7 +2807,7 @@ function addTx(e) {
   }
   if (els.repeatInput) els.repeatInput.value = 'off';
   addXp(10);            // +10 XP for logging an entry — leveling now rewards *playing*
-  save();
+  save(); saveBlink();
 
   currentType === 'income' ? sfx.coin() : sfx.spend();
   renderAll(prevLevel);
@@ -3169,6 +3173,12 @@ function showToast(msg) {
   els.toast.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => els.toast.classList.remove('show'), 2600);
+}
+// memory-card blink when an entry is written to the save file
+function saveBlink() {
+  const el = document.getElementById('saveBlink');
+  if (!el) return;
+  el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
 }
 function shake(el) {
   el.animate(
@@ -3703,7 +3713,10 @@ function finishBoot() {
   renderAll();
   if (added) showToast('🔁 ' + added + ' RECURRING ENTR' + (added > 1 ? 'IES' : 'Y') + ' LOGGED');
   appReady = true; // from now on, completing a side quest celebrates
-  typeOracle();    // type out the first Oracle tip for that RPG-textbox feel
+  // type out the first Oracle tip once the boot screen (if any) has cleared
+  const boot = document.getElementById('boot');
+  if (boot && !fxAnimate()) boot.remove();
+  setTimeout(typeOracle, boot && boot.isConnected ? 1200 : 0);
   maybeBackupReminder();
   maybeOnboard();
 }
@@ -3975,8 +3988,8 @@ function bgDpr() {
     if (!mode) return;
     const mob = w <= 600;
     if (mode.kind === 'rain') {                  // driving rainstorm (Classic / city)
-      const n = dens(9000, 50);
-      for (let i = 0; i < n; i++) parts.push({ x: Math.random() * w, y: Math.random() * h, len: rnd(14, 24), sp: rnd(8, 14) });
+      const n = dens(24000, 24);
+      for (let i = 0; i < n; i++) parts.push({ x: Math.random() * w, y: Math.random() * h, len: rnd(10, 16), sp: rnd(4, 7) });
     } else if (mode.kind === 'snow') {
       const n = dens(14000, 38);
       for (let i = 0; i < n; i++) parts.push({ x: Math.random() * w, y: Math.random() * h, sz: rnd(mob ? 3 : 2, mob ? 6 : 4) | 0, sp: rnd(0.5, 1.6), ph: Math.random() * 6.28 });
@@ -4022,12 +4035,12 @@ function bgDpr() {
     painted = true;
     if (mode.kind === 'rain') {                  // fast diagonal rain + occasional lightning
       const mob = w <= 600;
-      ctx.strokeStyle = mob ? 'rgba(170,198,255,.6)' : 'rgba(150,185,255,.5)';
+      ctx.strokeStyle = 'rgba(150,185,255,.32)';
       ctx.lineWidth = 2; ctx.beginPath();
       for (const p of parts) { p.y += p.sp * step; p.x += p.sp * 0.28 * step; if (p.y > h) { p.y = -p.len; p.x = Math.random() * w; } ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.sp * 0.5, p.y - p.len); }
       ctx.stroke();
       if (flash > 0) { ctx.fillStyle = 'rgba(255,255,255,' + (flash * 0.12).toFixed(3) + ')'; ctx.fillRect(0, 0, w, h); flash -= 0.05 * step; }
-      else if (Math.random() < 0.0025 * step) flash = 1;
+      else if (Math.random() < 0.0006 * step) flash = 1;
     } else if (mode.kind === 'snow') {
       ctx.fillStyle = '#ffffff'; ctx.globalAlpha = 0.85;
       for (const p of parts) { p.ph += 0.02 * step; p.y += p.sp * step; p.x += Math.sin(p.ph) * 0.4 * step; if (p.y > h) { p.y = -4; p.x = Math.random() * w; } ctx.fillRect(p.x | 0, p.y | 0, p.sz, p.sz); }
@@ -4472,7 +4485,7 @@ if (state.musicOn) {
       { id: 'PA=F', sym: 'PALLADIUM', name: 'Palladium / g', g: 31.1035 },
       { id: 'HG=F', sym: 'COPPER', name: 'Copper / g', g: 453.592 },
     ] },
-    id: { label: '🇮🇩 INDONESIA', ccy: 'IDR', items: [
+    id: { label: '📈 INDONESIA', ccy: 'IDR', items: [
       { id: '^JKSE',   sym: 'IHSG', name: 'Jakarta Composite', index: true },
       { id: 'BBCA.JK', sym: 'BBCA', name: 'Bank Central Asia' },
       { id: 'BBRI.JK', sym: 'BBRI', name: 'Bank Rakyat Indonesia' },
@@ -5269,7 +5282,7 @@ function payoffPlan(debts, budget, strategy) {
           </div>
           <button class="debt-del" data-id="${d.id}" title="Remove">✕</button>
         </div>
-        <div class="debt-hpbar"><span class="debt-hpfill" style="width:${hpPct}%"></span><span class="debt-hptext">${fmt(remain)} / ${fmt(total)}</span></div>
+        <div class="debt-hpbar"><span class="debt-hpfill" style="width:${barW(hpPct)}"></span><span class="debt-hptext">${fmt(remain)} / ${fmt(total)}</span></div>
         ${cleared
           ? '<span class="debt-cleared-tag">★ FLOOR CLEARED ★</span>'
           : `<div class="debt-strike"><div class="debt-amt"><span class="dollar2">${sym}</span><input type="number" min="0.01" step="0.01" class="debt-pay-input" placeholder="PAYMENT" /></div><button type="button" class="debt-pay" data-id="${d.id}">🗡 STRIKE</button></div>`}`;
@@ -5365,7 +5378,7 @@ function payoffPlan(debts, budget, strategy) {
     // strike the monster on the live card, then refresh once the shake settles
     const fill = card.querySelector('.debt-hpfill');
     const txt = card.querySelector('.debt-hptext');
-    if (fill) fill.style.width = (total > 0 ? (remain / total) * 100 : 0) + '%';
+    if (fill) fill.style.width = barW(total > 0 ? (remain / total) * 100 : 0);
     if (txt) txt.textContent = fmt(remain) + ' / ' + fmt(total);
     card.classList.add('hit');
     if (remain <= 0) { sfx.victory(); showToast('☠️ ' + d.name + ' DEFEATED — DEBT CLEARED ★'); }
