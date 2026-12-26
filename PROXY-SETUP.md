@@ -32,7 +32,7 @@ It is wired into the app via `OWN_PROXY` near the top of the Bot Lab module in
 `cloudflare-worker.js` is locked with:
 
 ```js
-const ALLOWED_ORIGINS = ['https://pawpfus.github.io'];
+const ALLOWED_ORIGINS = ['https://octrovebox.vercel.app', 'https://pawpfus.github.io'];
 ```
 
 so only the live Octrovebox site can use the Worker. After editing that list
