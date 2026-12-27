@@ -27,7 +27,7 @@
   <link rel="preload" href="fonts/press-start-2p-latin.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="fonts/vt323-latin.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="fonts/octro-pixels.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="styles.css?v=207" />
+  <link rel="stylesheet" href="styles.css?v=208" />
 </head>
 
 <body>
@@ -487,11 +487,14 @@
           <button class="io-btn" id="memBtn">💾 MEMORY CARD</button>
           <button class="io-btn" id="openImport">📥 IMPORT CSV</button>
           <button class="export-btn" id="exportBtn">⎙ EXPORT PDF</button>
-          <button class="danger-btn" id="resetBtn">↺ ERASE SAVE FILE</button>
         </div>
         <div class="pin-actions">
           <button class="io-btn" id="pinSetBtn">🔒 SET PIN LOCK</button>
           <button class="io-btn" id="pinOffBtn" hidden>🔓 REMOVE LOCK</button>
+        </div>
+        <!-- on its own at the very bottom, away from the everyday buttons -->
+        <div class="erase-zone">
+          <button class="danger-btn" id="resetBtn">↺ ERASE SAVE FILE</button>
         </div>
       </div>
     </section>

@@ -220,6 +220,8 @@ h1 {
 }
 
 .player-row {
+  min-width: 0;
+  max-width: 100%;
   display: flex;
   align-items: center;
   gap: 14px;
@@ -228,6 +230,9 @@ h1 {
 }
 
 .player-tag {
+  min-width: 0;
+  overflow: hidden;              /* a long player name gives way to the level */
+  text-overflow: ellipsis;
   color: var(--green);
 }
 
@@ -392,17 +397,20 @@ h1 {
   min-height: 30px;
 }
 
-/* off HOME the bar shrinks to player, XP and balance */
+/* off HOME the bar is one row: level and balance (plus the player switch when two play) */
+.screen:not([data-tab="home"]) .hud { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; padding: 12px 16px; }
+.screen:not([data-tab="home"]) .hud-top,
+.screen:not([data-tab="home"]) .xp-row,
+.screen:not([data-tab="home"]) .streak,
+.screen:not([data-tab="home"]) .player-tag:not(.switchable),
 .screen:not([data-tab="home"]) .hud-home,
 .screen:not([data-tab="home"]) .hud-month,
 .screen:not([data-tab="home"]) .hud-cell:not(.balance) { display: none; }
-.screen:not([data-tab="home"]) .hud-money { grid-template-columns: 1fr; }
-.screen:not([data-tab="home"]) .hud-cell.balance {
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 0 0;
-}
+.screen:not([data-tab="home"]) .hud-player { flex: 0 1 auto; min-width: 0; max-width: 100%; padding: 0; border: 0; }
+.screen:not([data-tab="home"]) .player-row { font-size: 10px; }
+.screen:not([data-tab="home"]) .hud-money { display: block; flex: none; margin-left: auto; }
+.screen:not([data-tab="home"]) .hud-cell.balance { padding: 0; }
+.screen:not([data-tab="home"]) .hud-label { display: none; }
 .screen:not([data-tab="home"]) .hud .balance .stat-value { font-size: 14px; }
 
 .stat-label {
@@ -2194,13 +2202,14 @@ select {
 /* =========================== EXPORT BUTTON =========================== */
 .foot-actions {
   display: grid;
-  /* six data buttons in an even 3×2 grid — balanced on every width */
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: 1fr 1fr;
   gap: 10px;
   width: 100%;
 }
 
 .foot-actions>button {
+  min-height: 44px;
+  padding-inline: 4px;
   width: 100%;
   text-align: center;
 }
@@ -2725,7 +2734,6 @@ body[data-theme="undersea"] .vault-scroll { padding-bottom: 12px; }   /* room fo
 body[data-theme] .palace-portal { padding: 6px; }   /* its banner runs edge to edge */
 
 /* =========================== MEMORY CARD (save slots) =========================== */
-#memBtn { grid-column: span 2; }
 .mem-slots { display: grid; gap: 8px; }
 #memTitle + .mem-slots { margin-top: 14px; }
 .mem-slot { display: grid; grid-template-columns: 44px 1fr auto; gap: 12px; align-items: center; min-height: 72px; padding: 10px; background: var(--bg-2); border: 2px solid var(--panel-lt); }
@@ -2847,7 +2855,7 @@ body[data-theme] .palace-portal { padding: 6px; }   /* its banner runs edge to e
   .hud-cell.balance { grid-column: 1 / -1; grid-row: auto; padding: 10px 0 12px; border-bottom: 2px solid var(--panel-lt); }
   .hud-month { grid-column: 1 / -1; margin: 12px 0 0; }
   .hud-cell.income { border-left: none; padding-left: 0; }
-  .screen:not([data-tab="home"]) .hud-cell.balance { border-bottom: none; }
+  .screen:not([data-tab="home"]) .hud-cell.balance { border: 0; padding: 0; }
 
   .cat-crown { display: none; }   /* no room beside the name; the list is already sorted */
 
@@ -2881,22 +2889,6 @@ body[data-theme] .palace-portal { padding: 6px; }   /* its banner runs edge to e
   .tx-amount { grid-area: amount; align-self: end; text-align: right; }
   .tx-actions { grid-area: actions; align-self: start; justify-content: flex-end; }
   .tx-del, .tx-edit { font-size: 12px; padding: 2px 5px; }
-
-  /* skins: one compact inline row that fits without scrolling (swatches only) */
-  /* Options tools: two even rows of three —
-     RECAP / BACKUP / RESTORE, then IMPORT / EXPORT / ERASE */
-  .foot-actions {
-    grid-template-columns: repeat(6, 1fr);
-    gap: 7px;
-  }
-
-  .foot-actions button {
-    font-size: 6.5px;
-    padding: 10px 3px;
-    letter-spacing: 0;
-    grid-column: span 2;   /* 3 equal pills per row */
-  }
-  .foot-actions #memBtn { grid-column: span 4; }
 
   /* combo popup sits tighter to the corner on small screens */
   .combo-pop { top: 70px; right: 8px; font-size: 8px; padding: 6px 8px; }
@@ -3096,6 +3088,8 @@ html[data-zone="undersea"] .bubbles { display: block; animation: bubbleRise 14s 
 .pin-actions { display: flex; gap: 7px; margin-top: 7px; }
 .pin-actions .io-btn { flex: 1; }
 .pin-actions .io-btn[hidden] { display: none; }
+.erase-zone { margin-top: 28px; padding-top: 16px; border-top: 2px solid var(--panel-lt); }
+.erase-zone .danger-btn { width: 100%; min-height: 44px; }
 
 /* ============================================================
    DEEDS toggle — collapsible side-quest list on the Quest Board
@@ -3370,6 +3364,7 @@ html[data-zone="undersea"] .bubbles { display: block; animation: bubbleRise 14s 
 /* co-op contribution chips under the Savings Quest bar */
 .guild-coop {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 12px;
 }
