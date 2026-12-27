@@ -6,9 +6,7 @@ The app tries them in this order:
 
 1. **Your private Cloudflare Worker** — fast, locked to this site's origin and to
    Yahoo only, so it can't be abused as an open proxy.
-2. **Public proxy** (`corsproxy.io`) — automatic fallback if the Worker is
-   unreachable.
-3. **Offline sample data** — labelled synthetic series if nothing is reachable.
+2. **Offline sample data** — labelled synthetic series if the Worker is unreachable.
 
 Nothing breaks at any stage. Everything else in the app (the finance tracker,
 the Investment Floor, the Debt Dungeon) is fully offline and never touches the

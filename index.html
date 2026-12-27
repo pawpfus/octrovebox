@@ -5,9 +5,9 @@
   <meta charset="UTF-8" />
   <!-- Content Security Policy: scripts only from our own origin (blocks injected
        inline <script> even if markup is ever poisoned), network limited to the
-       two market-data relays, no plugins/framing tricks. 'unsafe-inline' is kept
+       market-data relay, no plugins/framing tricks. 'unsafe-inline' is kept
        for STYLES only because the UI sets inline style attributes at runtime. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://octrovebox-proxy.nightshifter.workers.dev https://corsproxy.io; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://octrovebox-proxy.nightshifter.workers.dev; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'" />
   <!-- never leak the page URL (or query) to the proxies / outside origins -->
   <meta name="referrer" content="no-referrer" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -27,7 +27,7 @@
   <link rel="preload" href="fonts/press-start-2p-latin.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="fonts/vt323-latin.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="fonts/octro-pixels.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="styles.css?v=200" />
+  <link rel="stylesheet" href="styles.css?v=203" />
 </head>
 
 <body>
@@ -55,7 +55,7 @@
   </div>
 
   <!-- world-zone biome ground (behind the starfield) -->
-  <div class="zone-layer" id="zoneLayer" aria-hidden="true"><canvas class="city-bg" id="cityBg"></canvas></div>
+  <div class="zone-layer" id="zoneLayer" aria-hidden="true"><canvas class="scene-bg" id="sceneBg"></canvas></div>
 
   <!-- parallax starfield (behind everything) -->
   <canvas class="stars" id="stars"></canvas>
@@ -508,6 +508,8 @@
           <button type="button" class="mute-btn" id="muteBtn" title="Toggle sound">♪ SOUND: ON</button>
           <button type="button" class="mute-btn" id="musicBtn" title="Toggle music">♫ MUSIC: OFF</button>
         </div>
+        <label class="vol-row"><span>SOUND VOLUME</span><input type="range" id="sfxVol" min="1" max="10" step="1" value="7" /></label>
+        <label class="vol-row"><span>MUSIC VOLUME</span><input type="range" id="musicVol" min="1" max="10" step="1" value="7" /></label>
         <div class="vault-section">✨ EFFECTS</div>
         <button type="button" class="mute-btn fx-btn" id="fxBtn">✨ EFFECTS: AUTO</button>
         <span class="fx-hint">AUTO follows your device's reduce-motion · ON forces rain/snow/stars · OFF disables them</span>
@@ -547,6 +549,7 @@
     </section>
 
     <footer class="foot">
+      <a class="foot-link" href="privacy.html">PRIVACY POLICY</a>
       <span class="copyright">© 200X OCTROVEBOX · INSERT COIN</span>
     </footer>
   </div>
@@ -832,7 +835,7 @@
     </div>
   </div>
 
-  <script src="app.js?v=192"></script>
+  <script src="app.js?v=195"></script>
 </body>
 
 </html>

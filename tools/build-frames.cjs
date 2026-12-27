@@ -15,22 +15,32 @@ const pad = (rows, n, edge) => Array.from({ length: n }, (_, y) => Array.from({ 
   (rows[y] && rows[y][x]) || edge[Math.min(x, y)] || '.').join(''));
 
 const FRAMES = {
+  // clean console bevel: lit from the top left, corners notched
+  default: { n: 4, t: 4, r: 4, c: { d: '#050510', h: '#4a4a92', p: '#2e2e63', s: '#15153a' },
+    edge: ['d', 'h', '.', '.'], far: ['d', 's', '.', '.'],
+    tl: ['.ddd', 'dhhh', 'dhp.', 'dh..'], tr: ['ddd.', 'hhsd', '.psd', '..sd'], bl: ['dh..', 'dhp.', 'dsss', '.ddd'], br: ['..sd', '.psd', 'sssd', 'ddd.'] },
   // thick LCD bezel
-  gameboy: { n: 4, t: 4, r: 4, c: { d: '#04140a', l: '#7d9a10', p: '#0b2a0b' },
-    edge: ['d', 'l', 'l', 'p'], tl: ['.ddd', 'dlll', 'dlll', 'dllp'] },
+  gameboy: { n: 6, t: 4, r: 4, c: { d: '#061a08', h: '#c3e02e', l: '#86a51a', m: '#4c7d2c', p: '#0d290e' },
+    edge: ['d', 'l', 'm', 'p', '.', '.'], far: ['d', 'm', 'm', 'p', '.', '.'],
+    tl: ['.ddddd', 'dhhlll', 'dhddmm', 'dldlpp', 'dlmp..', 'dlmp..'], tr: ['ddddd.', 'lllhmd', 'mmddmd', 'pplдmd', '..pmmd', '..pmmd'].map((s) => s.replace('д', 'd')),
+    bl: ['dlmp..', 'dlmp..', 'dldlpp', 'dhddmm', 'dmmmmm', '.ddddd'], br: ['..pmmd', '..pmmd', 'ppldmd', 'mmddmd', 'mmmmmd', 'ddddd.'] },
   // rounded double line, like a 16-bit RPG window
-  snes: { n: 4, t: 4, r: 7, c: { d: '#120d24', l: '#b3a6e0', p: '#6f5fc0' },
-    edge: ['d', 'l', 'p', '.'], tl: ROUND },
+  snes: { n: 6, t: 4, r: 7, c: { d: '#0b0718', l: '#e6dfff', p: '#8f7fd0', q: '#5b4c9c', g: '#7ff0e0', k: '#2b8f94' },
+    edge: ['d', 'l', 'p', '.', '.', '.'], far: ['d', 'q', 'p', '.', '.', '.'],
+    tl: ['..dddd', '.dllll', 'dllppp', 'dlpgk.', 'dlpk..', 'dlp...'], tr: ['dddd..', 'llllq.'.replace('q.', 'd.'), 'pppqqd', '.kgpqd', '..kpqd', '...pqd'],
+    bl: ['dlp...', 'dlpk..', 'dlpgk.', 'dqqppp', '.dqqqq', '..dddd'], br: ['...pqd', '..kpqd', '.kgpqd', 'pppqqd', 'qqqqd.', 'dddd..'] },
   // cabinet corners: cyan and magenta brackets on a thin line
-  arcade: { n: 8, t: 4, r: 0, c: { d: '#000006', l: '#34346e', C: '#2ff0ff', M: '#ff2fd0' },
+  arcade: { n: 8, t: 4, r: 0, c: { d: '#000006', l: '#3a3f78', C: '#2ff0ff', M: '#ff2fd0' },
     edge: ['d', 'l', '.', '.', '.', '.', '.', '.'],
     tl: pad(['dddddddd', 'dCCCCCCC', 'dCCCCCCC', 'dCC.....', 'dCC.....', 'dCC.....', 'dCC.....', 'dCC.....'], 8, ''),
     swap: { tr: { C: 'M' }, bl: { C: 'M' } } },
-  // brick wall with a block in each corner
-  mario: { n: 4, t: 8, r: 0, c: { s: '#2e1000', h: '#c86a2c', b: '#a04a18', y: '#c89400' },
-    edge: ['ssssssss', 'hhhhhhhs', 'bbbsbbbb', 'ssssssss'], tl: ['ssss', 'syys', 'syys', 'ssss'] },
+  // carved sandstone with a turquoise tile in each corner
+  mario: { n: 6, t: 8, r: 0, c: { s: '#1a0812', h: '#f0bf86', b: '#c98a56', e: '#8a5238', t: '#4fc4b8', u: '#1f6f70', w: '#c8fff2' },
+    edge: ['ssssssss', 'hhhhhhhh', 'bbebbbeb', 'eeeeeeee', '.', '.'], far: ['ssssssss', 'eeeeeeee', 'bbebbbeb', 'hhhhhhhh', '.', '.'],
+    tl: ['ssssss', 'shhhhh', 'shsssb', 'shswts', 'shsttu', 'shbsus'], tr: ['ssssss', 'hhhhes', 'bssses', 'swtses', 'sttues', 'susbes'].map((r) => r),
+    bl: ['shbsts', 'shswtu', 'shstus', 'shsssb', 'seeeee', 'ssssss'], br: ['stsbes', 'swtues', 'stuses', 'bssses', 'eeeees', 'ssssss'] },
   // rounded shell with coral growing out of the bottom corners
-  undersea: { n: 12, t: 4, r: 7, c: { d: '#02141c', l: '#2ba89c', p: '#126a82', c: '#ff6bc4', e: '#c23f8f', k: '#ff9f5a', w: '#ffd0a8' },
+  undersea: { n: 12, t: 4, r: 7, c: { d: '#02141c', l: '#4fc9bd', p: '#16687e', c: '#ff6bc4', e: '#c23f8f', k: '#ff9f5a', w: '#ffd0a8' },
     edge: ['d', 'l', 'p', '.', '.', '.', '.', '.', '.', '.', '.', '.'], tl: pad(ROUND, 12, ['d', 'l', 'p']),
     over: {
       bl: ['............', '..cc........', '..ce........', '.cce.cc.....', '.cee.ce.....', '.ccccce.....', '..ccee..kk..',
@@ -38,7 +48,7 @@ const FRAMES = {
       br: ['............', '............', '............', '............', '............', '......kk....', '......kw.kk.',
         '......kk.kw.', '......kkkkk.', '.......kkk..', '......kkkk..', '............'] } },
   // engraved gold: lit from the top-left, a stud in each corner
-  midas: { n: 8, t: 8, r: 0, c: { d: '#0a0700', h: '#e8c45a', m: '#8a6d10', o: '#3d2c06' },
+  midas: { n: 8, t: 8, r: 0, c: { d: '#0a0700', h: '#ffe08a', m: '#a87c24', o: '#4a3410' },
     edge: ['d', 'hhhhhhhh', 'mmmommmm', 'o', '.', '.', '.', '.'], far: ['d', 'o', 'mmmommmm', 'h', '.', '.', '.', '.'],
     tl: ['dddddddd', 'dhhhhhhh', 'dhmmmmmm', 'dhmhhhoo', 'dhmhmmo.', 'dhmhmmo.', 'dhmooo..', 'dhmo....'],
     tr: ['dddddddd', 'hhhhhhod', 'mmmmmmod', 'oohhhmod', '.hmmomod', '.hmmomod', '..ooomod', '....hmod'],
@@ -80,7 +90,7 @@ function svg(f) {
 }
 
 const css = [':root {', ...Object.entries(FRAMES).map(([id, f]) => `  --fr-${id}: url("data:image/svg+xml,${svg(f)}");`), '}',
-  ...Object.entries(FRAMES).map(([id, f]) => `body[data-theme="${id}"] { --frame: var(--fr-${id}); --frame-n: ${f.n * 2}; --frame-r: ${f.r}px; --frame-fit: ${[...f.edge, ...(f.far || [])].some((e) => e.length > 1) ? 'round' : 'stretch'}; }`)].join('\n');
+  ...Object.entries(FRAMES).map(([id, f]) => `body[data-theme="${id}"] { --frame: var(--fr-${id}); --frame-n: ${f.n * 2}; --frame-r: ${f.r}px; --frame-fit: ${[...f.edge, ...(f.far || [])].some((e) => e.length > 1) ? 'repeat' : 'stretch'}; }`)].join('\n');
 const file = path.join(__dirname, '..', 'styles.css');
 const raw = fs.readFileSync(file, 'utf8'), crlf = raw.includes('\r\n');
 const out = raw.replace(/\r\n/g, '\n').replace(/(\/\* FRAMES:START[^\n]*\n)[\s\S]*?(\/\* FRAMES:END \*\/)/, (_, a, b) => a + css + '\n' + b);

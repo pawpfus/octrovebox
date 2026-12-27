@@ -201,6 +201,8 @@ let state = {
   soundOn: true,
   musicOn: false,
   musicTrack: 0,
+  sfxVol: 7,            // 1–10; 7 is the level everything was mixed at
+  musicVol: 7,
   budget: 0,            // monthly spending limit (0 = none)
   goal: null,           // { name, target }
   budgetBreached: false,// fired the "over budget" warning already?
@@ -240,6 +242,7 @@ let state = {
   nwHistory: [],          // NET WORTH snapshots over time: { d:'YYYY-MM-DD', v, t }
   deepFloor: 'trading',   // last-opened floor in The Deep
 };
+const BLANK_SAVE = JSON.stringify(state);   // what a brand-new game looks like (see resetAll)
 let appReady = false;   // true after init, so quests don't celebrate on load
 let currentType = 'expense';
 let currentFilter = 'all';      // type filter: all / income / expense
@@ -265,6 +268,7 @@ const els = {
   catBars: $('catBars'), catEmpty: $('catEmpty'),
   filters: $('logFilters'), mute: $('muteBtn'), music: $('musicBtn'),
   editStartBtn: $('editStartBtn'), startEditor: $('startEditor'), startInput: $('startInput'), startSave: $('startSave'),
+  sfxVol: $('sfxVol'), musicVol: $('musicVol'),
   reset: $('resetBtn'), toast: $('toast'),
   exportBtn: $('exportBtn'), printReport: $('printReport'),
   updateBar: $('updateBar'), updateBtn: $('updateBtn'),
@@ -334,14 +338,33 @@ const els = {
 /* ============================================================
    SOUND — tiny Web Audio chiptune blips, no assets needed
 ============================================================ */
-let audioCtx;
+let audioCtx, sfxOut, musicOut;   // effects and music each have their own volume
 function getAudio() {
-  audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-  if (audioCtx.state === 'suspended') audioCtx.resume();
+  if (!audioCtx) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    sfxOut = audioCtx.createGain(); sfxOut.connect(audioCtx.destination);
+    musicOut = audioCtx.createGain(); musicOut.connect(audioCtx.destination);
+    setVolumes();
+  }
+  if (audioCtx.state !== 'running') audioCtx.resume();
   return audioCtx;
+}
+const cleanVol = (v) => clamp(Math.round(Number(v)) || 7, 1, 10);
+const volGain = (v) => Math.pow(cleanVol(v) / 7, 2);
+function setVolumes() {
+  if (!audioCtx) return;
+  sfxOut.gain.value = 1.5 * volGain(state.sfxVol);
+  musicOut.gain.value = volGain(state.musicVol);
+}
+function showAudio() {
+  els.mute.textContent = '♪ SOUND: ' + (state.soundOn ? 'ON' : 'OFF');
+  els.sfxVol.value = cleanVol(state.sfxVol);
+  els.musicVol.value = cleanVol(state.musicVol);
 }
 function beep(freqs, dur = 0.09, type = 'square', gain = 0.05) {
   if (!state.soundOn) return;
+  // before the first tap the browser holds sounds back, then plays them all at once
+  if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
   try {
     getAudio();
     let t = audioCtx.currentTime;
@@ -351,7 +374,7 @@ function beep(freqs, dur = 0.09, type = 'square', gain = 0.05) {
       osc.type = type; osc.frequency.value = f;
       g.gain.setValueAtTime(gain, t);
       g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-      osc.connect(g); g.connect(audioCtx.destination);
+      osc.connect(g); g.connect(sfxOut);
       osc.start(t); osc.stop(t + dur);
       t += dur;
     });
@@ -360,14 +383,14 @@ function beep(freqs, dur = 0.09, type = 'square', gain = 0.05) {
 // haptic buzz on supporting devices (Android); a no-op on iOS/desktop
 const vibe = (p) => { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) { /* unsupported */ } };
 const sfx = {
-  coin:    () => { beep([988, 1319], 0.08, 'square', 0.06); vibe(15); },       // earn — classic coin
+  coin:    () => { beep([1568, 1175, 1760], 0.05, 'square', 0.055); vibe(15); },  // earn — a coin bouncing once
   spend:   () => { beep([330, 247], 0.1, 'triangle', 0.06); vibe(12); },       // spend
   click:   () => beep([660], 0.04, 'square', 0.03),                            // (no haptic — too frequent)
   delete:  () => { beep([200, 140], 0.08, 'sawtooth', 0.05); vibe(10); },
   levelup: () => { beep([523, 659, 784, 1047], 0.1, 'square', 0.06); vibe([15, 40, 15, 40, 30]); },
   error:   () => { beep([160, 120], 0.12, 'sawtooth', 0.06); vibe([20, 40, 20]); },
   roar:    () => { beep([180, 130, 90], 0.14, 'sawtooth', 0.07); vibe([40, 30, 50]); },       // boss enraged
-  victory: () => { beep([659, 784, 988, 1319, 1047, 1319], 0.11, 'square', 0.06); vibe([15, 40, 15, 40, 30]); }, // milestone
+  victory: () => { beep([698, 880, 1047, 880, 1175, 1397], 0.11, 'square', 0.06); vibe([15, 40, 15, 40, 30]); }, // milestone
 };
 
 /* ============================================================
@@ -935,62 +958,375 @@ function renderBudget() {
 
 /* ---------------- SAVINGS QUEST ---------------- */
 // co-op savings: show each partner's net contribution under the quest bar
-/* ---------------- the city that savings build ----------------
-   Every building has a fixed plot, so progress only makes it taller and lights
-   more windows; nothing is reshuffled. Drawn once per change on a tiny canvas
-   (one pixel per cell) and scaled up by CSS, so it costs nothing at rest. */
-const skyline = (() => {
+/* ---------------- the world behind each skin ----------------
+   One painter per zone, drawn cell by cell on a small canvas that CSS scales
+   up. Everything is placed outwards from the middle with fixed "random"
+   numbers, so resizing only adds or drops the ends and nothing is reshuffled.
+   A scene is painted once per change and costs nothing at rest. */
+const scene = (() => {
   const rnd = (a, b, c) => {
     let n = Math.imul(a, 374761393) ^ Math.imul(b + 1, 668265263) ^ Math.imul(c + 1, 1274126177);
     n = Math.imul(n ^ (n >>> 13), 1103515245); n ^= n >>> 16;
     return (n >>> 0) / 4294967296;
   };
+  const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((n) => (n + .5) / 16);
+  const bay = (x, y) => BAYER[(y & 3) * 4 + (x & 3)];
+  const inks = new Map();
+  const ink = (c) => {                       // '#rrggbb' → the canvas's own byte order
+    if (!inks.has(c)) { const n = parseInt(c.slice(1), 16); inks.set(c, (255 << 24 | (n & 255) << 16 | (n & 0xff00) | n >> 16) >>> 0); }
+    return inks.get(c);
+  };
+  function raster(W, H) {
+    const a = new Uint32Array(W * H);
+    const r = {
+      W, H, mid: W >> 1,
+      u: clamp(H / 190, .34, 1.25),                         // size of things, so thumbnails work too
+      px(x, y, c) { x = Math.floor(x); y = Math.floor(y); if (x >= 0 && y >= 0 && x < W && y < H) a[y * W + x] = ink(c); },
+      dot(x, y, c, f) { if (bay(x, y) < f) r.px(x, y, c); },     // dithered: f is how much of it shows
+      box(c, x, y, w, h) { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) r.px(x + i, y + j, c); },
+      copy(x, y, sy) { if (sy >= 0 && sy < H) a[y * W + x] = a[sy * W + x]; },
+      put(cv) { cv.width = W; cv.height = H; cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(a.buffer), W, H), 0, 0); },
+    };
+    return r;
+  }
+  // smooth noise along x, 0–1
+  const wave = (seed, x, len) => {
+    const t = x / len, i = Math.floor(t), f = t - i, s = f * f * (3 - 2 * f);
+    return rnd(seed, i, 7) * (1 - s) + rnd(seed, i + 1, 7) * s;
+  };
+  const S = (r, n) => Math.max(1, Math.round(n * r.u));
+
+  // flat bands of colour with a dithered seam between them
+  function sky(r, cols, end = 1) {
+    const n = cols.length - 1;
+    for (let y = 0; y < r.H; y++) {
+      const t = Math.min(n - .001, y / (r.H * end) * n), i = Math.floor(t), f = clamp((t - i - .3) / .4, 0, 1);
+      for (let x = 0; x < r.W; x++) r.px(x, y, bay(x, y) < f ? cols[i + 1] : cols[i]);
+    }
+  }
+  // a rolling strip of land; returns its height at every x
+  function land(r, o) {
+    const top = [];
+    for (let x = 0; x < r.W + 4; x++) {
+      const X = x - r.mid;
+      top.push(Math.round(o.base - o.amp * (wave(o.seed, X, o.len) * .75 + wave(o.seed + 1, X, o.len / 3.3) * .25)));
+    }
+    for (let x = 0; x < r.W; x++) for (let y = Math.max(0, top[x]); y < r.H; y++) {
+      const d = y - top[x];
+      let c = o.body;
+      if (d < 1) c = o.rim;
+      else if (o.lit && d < S(r, 26) && bay(x, y) < clamp((top[x] - top[Math.min(x + 4, r.W + 3)]) / 3 + .2 - d / S(r, 26), 0, 1)) c = o.lit;
+      else if (o.deep && bay(x, y) < clamp((d - 3) / S(r, 26), 0, 1)) c = o.deep;
+      r.px(x, y, c);
+    }
+    return top;
+  }
+  // a shaded ball: colours run light → dark, lit from the top left
+  function ball(r, cx, cy, rad, cols, squash = 1) {
+    for (let y = -Math.ceil(rad * squash); y <= rad * squash; y++) for (let x = -Math.ceil(rad); x <= rad; x++) {
+      const v = y / squash;
+      if (x * x + v * v > rad * rad + rad * .5) continue;
+      const t = clamp((x * .62 + v * .78) / rad * .55 + .5, 0, .999);
+      const X = Math.round(cx + x), Y = Math.round(cy + y);
+      r.px(X, Y, cols[clamp(Math.floor(t * cols.length + (bay(X, Y) - .5) * .9), 0, cols.length - 1)]);
+    }
+  }
+  const line = (r, x0, y0, x1, y1, c, w = 1) => {
+    const n = Math.max(1, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0))));
+    for (let i = 0; i <= n; i++) r.box(c, Math.round(x0 + (x1 - x0) * i / n), Math.round(y0 + (y1 - y0) * i / n), w, w);
+  };
+  // things in a row, spreading out from the middle: fn(x, i)
+  function scatter(r, seed, gap, fn) {
+    const n = Math.ceil(r.mid / gap) + 1;
+    for (let i = -n; i <= n; i++) fn(Math.round(r.mid + (i + (rnd(seed, i, 0) - .5) * .7) * gap), i);
+  }
+  // where the landmark stands: beside the panels on wide screens
+  const spot = (r, side = 1) => (r.W > 290 ? r.mid + side * Math.round((r.mid + 116) / 2) : Math.round(r.W * (side > 0 ? .7 : .26)));
+
+  /* NEON CITY: every building has a fixed plot, so saving only makes it taller and lights more windows */
   const LAYERS = [
-    { id: 11, w: 7, dw: 6, gap: 2, top: 1, fill: 'back', lit: false },
-    { id: 29, w: 6, dw: 5, gap: 4, top: .8, fill: 'front', lit: true },
+    { id: 47, w: 9, dw: 8, gap: 1, top: .95, fill: 'far', lit: 0 },
+    { id: 11, w: 7, dw: 6, gap: 2, top: .85, fill: 'back', lit: .25 },
+    { id: 29, w: 6, dw: 5, gap: 4, top: .62, fill: 'front', lit: 1 },
   ];
-  function draw(cv, cell, rows, p, pal, fit) {
-    const cols = Math.ceil((fit ? cv.clientWidth : window.innerWidth) / cell);
-    if (!cols || !rows) return;
-    cv.width = cols; cv.height = rows;
-    if (!fit) { cv.style.width = cols * cell + 'px'; cv.style.height = rows * cell + 'px'; }
-    const g = cv.getContext('2d');
-    const ground = Math.max(2, Math.round(rows * .18)), sky = rows - ground - 1;
-    const box = (c, x, y, w, h) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+  function towers(r, rows, p, pal, layers) {
+    const ground = Math.max(2, Math.round(rows * .16)), high = rows - ground - 1, foot = r.H - ground;
     const tower = (L, i, x, w) => {
-      const h = rnd(L.id, i, 1), house = 3 + Math.floor(rnd(L.id, i, 2) * 3);
-      const full = Math.max(house, sky * L.top * (.3 + .7 * h));
+      const h = rnd(L.id, i, 1), house = 3 + Math.floor(rnd(L.id, i, 2) * 3), roof = rnd(L.id, i, 6);
+      const full = Math.max(house, high * L.top * (.3 + .7 * h));
       const grow = clamp((p - rnd(L.id, i, 3) * .5) / .5, 0, 1);     // each one starts at its own moment
-      const tall = Math.min(sky, Math.round(house + (full - house) * grow)), y = rows - ground - tall;
-      box(pal[L.fill], x, y, w, tall);
-      if (tall <= house + 1) box(pal[L.fill], x + 1, y - 1, w - 2, 1);                       // little roof
-      else if (h > .7 && y > 3) box(pal[L.fill], x + (w >> 1), y - 3, 1, 3);                  // mast
-      if (p >= 1 && h > .7 && y > 3) box(pal.beacon, x + (w >> 1), y - 3, 1, 1);
+      const tall = Math.min(high, Math.round(house + (full - house) * grow)), y = foot - tall;
+      r.box(pal[L.fill], x, y, w, tall);
+      if (L.lit === 1 && pal.rim) r.box(pal.rim, x, y, 1, tall);                                // moonlit edge
+      if (tall <= house + 1) r.box(pal[L.fill], x + 1, y - 1, w - 2, 1);                        // little roof
+      else if (h > .7) { r.box(pal[L.fill], x + (w >> 1), y - 3, 1, 3); if (p >= 1) r.px(x + (w >> 1), y - 3, pal.beacon); }
+      else if (roof > .55 && w > 6) { r.box(pal[L.fill], x + 2, y - 3, 3, 2); r.px(x + 2, y - 1, pal[L.fill]); r.px(x + 4, y - 1, pal[L.fill]); }   // water tank
+      else if (roof < .25) r.box(pal[L.fill], x + 1, y - 2, w - 3, 2);                          // step
       if (!L.lit) return;
-      for (let wy = tall - 2; wy >= 1; wy -= 2) for (let wx = 1; wx < w - 1; wx += 2) {
-        box(rnd(i * 97 + wx, wy, 5) < .12 + .58 * p ? pal.lit : pal.dark, x + wx, y + tall - 1 - wy, 1, 1);
+      for (let wy = tall - 2; wy >= 1; wy -= 2) for (let wx = L.lit === 1 ? 2 : 1; wx < w - 1; wx += 2) {
+        const on = rnd(i * 97 + wx, wy, 5 + L.id) < (.12 + .58 * p) * L.lit;
+        if (on) r.px(x + wx, y + tall - 1 - wy, L.lit === 1 && pal.neon && rnd(i, wy, 9) > .93 ? pal.neon : L.lit === 1 ? pal.lit : pal.dim);
+        else if (L.lit === 1) r.px(x + wx, y + tall - 1 - wy, pal.dark);
       }
     };
-    for (const L of LAYERS) {
-      // plots run outwards from the middle, so resizing only adds or drops the ends
-      const mid = cols >> 1;
-      for (let x = mid, i = 0; x < cols; i++) { const w = L.w + Math.floor(rnd(L.id, i, 0) * L.dw); tower(L, i, x, w); x += w + Math.floor(rnd(L.id, i, 4) * L.gap); }
-      for (let x = mid, i = -1; x > 0; i--) { const w = L.w + Math.floor(rnd(L.id, i, 0) * L.dw); x -= w + Math.floor(rnd(L.id, i, 4) * L.gap); tower(L, i, x, w); }
+    for (const L of layers) {
+      for (let x = r.mid, i = 0; x < r.W; i++) { const w = L.w + Math.floor(rnd(L.id, i, 0) * L.dw); tower(L, i, x, w); x += w + Math.floor(rnd(L.id, i, 4) * L.gap); }
+      for (let x = r.mid, i = -1; x > 0; i--) { const w = L.w + Math.floor(rnd(L.id, i, 0) * L.dw); x -= w + Math.floor(rnd(L.id, i, 4) * L.gap); tower(L, i, x, w); }
     }
-    box(pal.ground, 0, rows - ground, cols, ground);
+    r.box(pal.ground, 0, foot, r.W, ground);
+    return foot;
   }
 
-  const bg = document.getElementById('cityBg'), strip = document.getElementById('cityStrip');
-  let shown = null, target = 0, timer = 0;
-  function paint() {
-    if (shown == null) return;
-    if (bg) draw(bg, 4, Math.round(window.innerHeight * .42 / 4), shown,
-      { back: '#1a1a3c', front: '#2a2a55', ground: '#12122c', lit: '#8a7748', dark: '#222248', beacon: '#ffd23f' });
-    if (strip && !strip.hidden) {
-      const v = getComputedStyle(document.body), c = (n) => v.getPropertyValue(n).trim();
-      draw(strip, 3, 20, shown, { back: c('--panel'), front: c('--panel-lt'), ground: c('--shadow'), lit: c('--gold'), dark: c('--bg-2'), beacon: c('--gold') }, true);
+  // a cut gem: a long slanted point, three flat faces and a bright edge between them
+  const crystal = (r, x, base, h, w, lean, [hi, mid, lo]) => {
+    const tip = Math.min(h * .55, w * 2.6);
+    for (let y = 0; y < h; y++) {
+      const k = Math.min(1, (y + .5) / tip), cx = x + lean * (h - y);
+      const L = Math.round(cx - w * Math.min(1, k * 1.25)), R = Math.round(cx + w * k), ridge = Math.round(cx - w * .25 * k), back = Math.round(cx + w * .45);
+      for (let i = L; i <= R; i++) r.px(i, base - h + y, i === ridge ? hi : i < ridge ? mid : i < back ? lo : r.u > .5 && y > tip * .8 && (y + i) % 9 === 0 ? mid : lo);
+      if (y < tip) r.px(L, base - h + y, hi);
+      if (y > tip && y < tip + (h - tip) * .4) r.px(L + 1, base - h + y, '#ffffff');
     }
+  };
+  const mountain = (r, cx, base, h, seed, c) => {
+    for (let y = 0; y < h; y++) {
+      const L = Math.round(y * 1.05 + wave(seed, y, 5) * 4), R = Math.round(y * 1.15 + wave(seed + 1, y, 6) * 4);
+      const ridge = Math.round((wave(seed + 2, y, 7) - .5) * 7);
+      const snow = h * .36;
+      for (let x = -L; x <= R; x++) {
+        const lit = x < ridge, cap = y < snow + (wave(seed + 4, x, 4) - .5) * h * .3;
+        const edge = lit && x < -L + 2;
+        r.px(cx + x, base - h + y, edge ? c.edge : cap ? (lit ? c.snow : c.snow2) : lit ? c.lit : c.dark);
+      }
+    }
+  };
+  const palm = (r, x, base, h, lean, c) => {
+    let tx = x;
+    for (let y = 0; y < h; y++) { tx = x + lean * (y / h) * (y / h) * h * .3; r.box(y % 3 ? c.trunk : c.trunk2, Math.round(tx), base - y, 2, 1); }
+    const top = base - h, n = Math.max(3, Math.round(h * .42));
+    for (const [dx, dy] of [[-1, .05], [1, .05], [-.8, -.5], [.8, -.5], [-.55, .55], [.6, .55]]) {
+      for (let i = 0; i <= n; i++) r.box(i < n * .5 ? c.leaf : c.leaf2, Math.round(tx + dx * i), Math.round(top + dy * i + i * i / n * .45), 2, 1);
+    }
+  };
+
+  const PAINT = {
+    city(r, p) {
+      sky(r, ['#0b0b1f', '#0f0f28', '#15153a', '#1d1b49', '#2a2459'], .92);
+      const foot = towers(r, Math.round(r.H * .42), p,
+        { far: '#19183f', back: '#141433', front: '#25254f', rim: '#35356b', ground: '#0f0f27', lit: '#b08f4c', dim: '#4d4461', dark: '#1c1c40', neon: '#b14f9c', beacon: '#ffd23f' }, LAYERS);
+      // wet street: the lights above, broken up by ripples
+      for (let y = foot + 1; y < r.H; y++) for (let x = 0; x < r.W; x++) {
+        const d = y - foot;
+        if (rnd(5, x >> 1, y) < .5 - d / (r.H - foot) * .35) r.copy(x, y, foot - Math.round(d * 1.6));
+        if (rnd(6, x, y) < .42) r.px(x, y, '#0f0f27');
+      }
+      r.box('#1c1c40', 0, foot, r.W, 1);
+    },
+    // a four-shade LCD, plus one step between them for depth
+    meadow(r) {
+      const [a, b, c, d, e] = ['#0f2e10', '#17421a', '#265a26', '#3f7a2c', '#86a51a'];
+      sky(r, [a, a, b, b, c], .95);
+      const cloud = (x, y, w) => { for (const [dx, dy, l] of [[2, 0, .45], [0, 2, 1], [-2, 4, 1.15]]) r.box(dy ? b : c, Math.round(x + dx * r.u), Math.round(y + dy * r.u), S(r, w * l), S(r, 2)); r.box(c, x, Math.round(y + 2 * r.u), S(r, w * .7), 1); };
+      scatter(r, 61, S(r, 74), (x, i) => cloud(x, Math.round(r.H * (.16 + .3 * rnd(61, i, 1))), 16 + 14 * rnd(61, i, 2)));
+      land(r, { seed: 3, base: r.H * .76, amp: r.H * .13, len: S(r, 70), body: b, rim: c });
+      const mid = land(r, { seed: 8, base: r.H * .83, amp: r.H * .1, len: S(r, 48), body: c, rim: d, deep: b });
+      const mill = (x) => {
+        x = clamp(x, 0, r.W - 1);
+        const h = S(r, 32), y = (mid[x] || r.H * .8) + 3, w = S(r, 7);
+        for (let i = 0; i < h; i++) { const half = Math.round(w * (.62 + .38 * i / h)); r.box(b, x - half, y - h + i, half * 2 + 1, 1); r.box(d, x - half, y - h + i, Math.max(1, half - 1), 1); }
+        ball(r, x, y - h, w * .8, [e, d, b]);
+        r.box(a, x - 1, y - S(r, 6), S(r, 3), S(r, 6));
+        const n = S(r, 19);
+        for (const [dx, dy] of [[.87, .5], [-.5, .87], [-.87, -.5], [.5, -.87]]) {
+          line(r, x, y - h, x + dx * n, y - h + dy * n, e);
+          for (let k = Math.round(n * .3); k <= n; k++) for (let j = 1; j <= S(r, 4); j++) if ((k + j) % 2) r.px(x + dx * k - dy * j, y - h + dy * k + dx * j, d);
+        }
+      };
+      mill(spot(r, 1));
+      const near = land(r, { seed: 14, base: r.H * .92, amp: r.H * .07, len: S(r, 40), body: b, rim: d, deep: a });
+      const tree = (x, s) => {
+        const y = near[clamp(x, 0, r.W - 1)] + 1;
+        r.box(a, x - 1, y - s, S(r, 3), s);
+        ball(r, x, y - s * 1.7, s, [e, d, c, b], .9); ball(r, x - s * .7, y - s * 1.1, s * .66, [d, c, b, a]); ball(r, x + s * .7, y - s * 1.05, s * .7, [d, c, b, a]);
+      };
+      scatter(r, 71, S(r, 42), (x, i) => { if (rnd(71, i, 3) > .25) tree(x, S(r, 7 + 5 * rnd(71, i, 1))); });
+      scatter(r, 72, 5, (x, i) => { const y = near[clamp(x, 0, r.W - 1)]; r.px(x, y - 1, d); r.px(x + 1, y - 2, rnd(72, i, 1) > .7 ? e : d); r.dot(x, y + 4 + Math.floor(rnd(72, i, 2) * 14), c, .6); });
+    },
+    cave(r) {
+      sky(r, ['#120d24', '#1a1335', '#251b4c', '#32265f'], .9);
+      const rock = (seed, len, amp, body, rim) => { for (let x = 0; x < r.W; x++) {
+        const X = x - r.mid, spike = Math.pow(wave(seed + 2, X, S(r, 7)), 3);
+        const d = Math.round(amp * (.25 + .5 * wave(seed, X, len) + .9 * spike));
+        for (let y = 0; y < d; y++) r.px(x, y, y > d - 2 ? rim : body);
+      } };
+      rock(21, S(r, 60), r.H * .17, '#1d1539', '#3a2c6b'); rock(24, S(r, 44), r.H * .1, '#0e0a1d', '#251b4c');
+      land(r, { seed: 31, base: r.H * .82, amp: r.H * .16, len: S(r, 52), body: '#211842', rim: '#3a2c6b', deep: '#1a1335' });
+      const near = land(r, { seed: 36, base: r.H * .9, amp: r.H * .07, len: S(r, 38), body: '#171029', rim: '#46367f', deep: '#0e0a1d' });
+      const HUES = [['#d9ccff', '#8f74e8', '#4b3a99'], ['#c0fff2', '#3fb8b0', '#1d6472'], ['#ffd3ec', '#d767ac', '#7a3277']];
+      scatter(r, 41, S(r, 46), (x, i) => {
+        const base = near[clamp(x, 0, r.W - 1)] + 3, k = .7 + .6 * rnd(41, i, 1), hue = HUES[Math.floor(rnd(41, i, 2) * 2.6) % 3];
+        // light it throws on the wall behind
+        const g = S(r, 30 * k);
+        for (let y = -g; y <= 0; y++) for (let q = -g; q <= g; q++) { const f = 1 - Math.hypot(q, y) / g; if (f > 0) r.dot(x + q, base + y, hue[2], f * .3); }
+        for (const [dx, len, wide, lean, dy] of [[-4, 22, 3, -.62, 0], [5, 24, 3.2, .58, 0], [-3, 33, 3.6, -.27, 1], [4, 29, 3.4, .22, 1], [0, 44, 5, .03, 2], [-5, 12, 2.6, -.4, 3], [6, 13, 2.8, .38, 3]]) {
+          crystal(r, x + dx * k * r.u, base + dy, S(r, len * k), Math.max(1.4, wide * k * r.u), lean, hue);
+        }
+      });
+      // a still pool that mirrors the crystals
+      const pool = Math.round(r.H * .93);
+      for (let y = pool; y < r.H; y++) for (let x = 0; x < r.W; x++) {
+        const d = y - pool;
+        r.copy(x, y, pool - 1 - Math.round(d * 2.2));
+        r.dot(x, y, '#1a1335', .45 + d / (r.H - pool) * .3);
+        if (d === 0) r.px(x, y, '#5a479c');
+        else if (d % 4 === 2 && rnd(44, x >> 3, y) > .8) r.px(x, y, '#46367f');
+      }
+    },
+    peak(r) {
+      sky(r, ['#05050c', '#090a1a', '#0e0f28', '#161538'], .85);
+      // northern lights: two curtains that thin out upwards
+      [['#12586a', 51, .3], ['#5c1a5c', 57, .4]].forEach(([c, seed, at]) => {
+        for (let x = 0; x < r.W; x++) {
+          const X = x - r.mid, foot = r.H * (at + .12 * wave(seed, X, S(r, 62))), len = r.H * (.1 + .14 * wave(seed + 1, X, S(r, 9)));
+          for (let y = 0; y < len; y++) r.dot(x, Math.round(foot - y), c, (1 - y / len) * .62);
+        }
+      });
+      const far = { edge: '#2a3c66', snow: '#33507a', snow2: '#23305a', lit: '#1a2046', dark: '#121633' };
+      const near = { edge: '#2ff0ff', snow: '#bfeaf5', snow2: '#5f6fae', lit: '#27305f', dark: '#171a3b' };
+      scatter(r, 81, S(r, 58), (x, i) => mountain(r, x, Math.round(r.H * .86), S(r, 46 + 26 * rnd(81, i, 1)), 90 + i * 5, far));
+      scatter(r, 83, S(r, 104), (x, i) => mountain(r, x, Math.round(r.H * .9), S(r, 40 + 30 * rnd(83, i, 1)), 190 + i * 5, near));
+      const top = land(r, { seed: 87, base: r.H * .9, amp: r.H * .06, len: S(r, 50), body: '#3d4d86', rim: '#cfeff7', deep: '#1b2148', lit: '#7f95c8' });
+      scatter(r, 89, S(r, 13), (x, i) => {
+        if (rnd(89, i, 1) < .35) return;
+        const h = S(r, 13 + 9 * rnd(89, i, 2)), y = top[clamp(x, 0, r.W - 1)] + 3;
+        for (let k = 0; k < h; k++) { const half = Math.floor((k % S(r, 5)) * .7 + k * .22); r.box('#0c1029', x - half, y - h + k, half * 2 + 1, 1); if (k % S(r, 5) === 0 || !k) r.box('#8fb6d8', x - half, y - h + k, Math.max(1, half), 1); }
+      });
+    },
+    // a desert kingdom at sunset
+    desert(r) {
+      sky(r, ['#1c1030', '#32173f', '#57234a', '#8a3a4c', '#c4604d', '#ec9a5c'], .82);
+      const sx = spot(r, -1), sy = Math.round(r.H * .7);
+      for (let g = S(r, 42), y = -g; y <= g; y++) for (let x = -g; x <= g; x++) { const f = 1 - Math.hypot(x, y) / g; if (f > 0) r.dot(sx + x, sy + y, '#f2a765', f * .55); }
+      ball(r, sx, sy, S(r, 17), ['#fff0b8', '#ffdc8a', '#ffc46b']);
+      land(r, { seed: 101, base: r.H * .8, amp: r.H * .07, len: S(r, 80), body: '#8c3d49', rim: '#c4604d', deep: '#743142' });
+      const px = spot(r, 1), base = Math.round(r.H * .81), wall = '#4a1d38', lit = '#7a3247', gold = '#ffcf7a', tile = '#2f8f8c';
+      const tower = (x, w, h, dome) => {
+        x = Math.round(px + x * r.u); w = S(r, w); h = S(r, h);
+        r.box(wall, x - w, base - h, w * 2 + 1, h + S(r, 10)); r.box(lit, x - w, base - h, Math.max(1, w >> 1), h + S(r, 10));
+        r.box(lit, x - w - 1, base - h, w * 2 + 3, 1);
+        if (dome) {
+          const R = w + S(r, dome);
+          ball(r, x, base - h - R * .75, R, ['#8fe0d2', '#4fb8ae', tile, '#1d5a62'], 1.02);
+          r.box(lit, x - w, base - h - 1, w * 2 + 1, 1);
+          r.box(gold, x, base - h - Math.round(R * 1.8) - S(r, 4), 1, S(r, 5));
+        } else for (let i = -w; i <= w; i += 2) r.px(x + i, base - h - 1, wall);
+        for (let y = base - h + S(r, 5), k = 0; y < base - 3; y += S(r, 8), k++) if (rnd(107, x, k) > .25) { r.box(gold, x, y, S(r, 1.6), S(r, 3)); }
+      };
+      tower(-30, 4, 24, 0); tower(30, 4, 26, 0); tower(-19, 3, 40, 2); tower(20, 3, 44, 2); tower(0, 13, 26, 2);
+      r.box(wall, px - S(r, 30), base - S(r, 14), S(r, 60), S(r, 24));
+      for (let i = -S(r, 30); i < S(r, 30); i += 3) r.box(wall, px + i, base - S(r, 14) - 1, 2, 1);
+      const gate = S(r, 5); ball(r, px, base - S(r, 7), gate, [gold, '#f2a765']); r.box(gold, px - gate, base - S(r, 7), gate * 2 + 1, S(r, 16));
+      land(r, { seed: 111, base: r.H * .88, amp: r.H * .08, len: S(r, 66), body: '#7a3142', rim: '#e08a5e', lit: '#b9574c', deep: '#5c2338' });
+      const near = land(r, { seed: 117, base: r.H * .96, amp: r.H * .09, len: S(r, 58), body: '#4a1b30', rim: '#a24a4a', lit: '#73303f', deep: '#32122a' });
+      scatter(r, 119, S(r, 88), (x, i) => {
+        const y = near[clamp(x, 0, r.W - 1)] + 2, c = { trunk: '#32122a', trunk2: '#5c2338', leaf: '#1f4a4a', leaf2: '#2f7a6c' };
+        palm(r, x, y, S(r, 26 + 8 * rnd(119, i, 1)), rnd(119, i, 2) > .5 ? 1 : -1, c);
+        if (rnd(119, i, 3) > .4) palm(r, x + S(r, 8), y + 1, S(r, 17), 1, c);
+      });
+    },
+    undersea(r) {
+      sky(r, ['#11607a', '#0c4c64', '#083a50', '#052c3f', '#04202f'], .95);
+      for (let y = 0; y < r.H * .62; y++) for (let x = 0; x < r.W; x++) {       // shafts of light from the surface
+        const s = wave(131, x + y * .55 - r.mid, S(r, 17));
+        if (s > .6) r.dot(x, y, '#1d7b93', (s - .6) * 1.7 * (1 - y / (r.H * .62)));
+      }
+      land(r, { seed: 134, base: r.H * .84, amp: r.H * .2, len: S(r, 46), body: '#06303f', rim: '#0c4c5c', deep: '#052636' });
+      // the kraken, half lost in the dark
+      const kx = spot(r, 1), ky = Math.round(r.H * .62), R = S(r, 17), skin = ['#2f8ea3', '#1a6d85', '#125468', '#0c4152'];
+      for (let i = 0; i < 8; i++) {
+        const side = i < 4 ? -1 : 1, k = i % 4, n = S(r, 40 - k * 3), out = (.95 - k * .27) * side;
+        for (let q = 0; q < n; q++) {
+          const t = q / n, w = Math.max(1, Math.round(S(r, 5) * (1 - t * .8)));
+          const x = kx + side * R * (.75 - k * .2) + out * q * .8 + Math.sin(t * 6 + k * 1.4) * S(r, 5) * t * side, y = ky + R * .5 + q * (.42 + k * .17) - (k === 0 ? Math.sin(t * 3.1) * S(r, 14) : 0);
+          r.box(skin[2], Math.round(x), Math.round(y), w, w); r.px(x, y, skin[1]);
+          if (q % 4 === 0 && w > 2) r.px(x + w - 1, y + w - 1, '#3fa9b5');
+        }
+      }
+      ball(r, kx, ky - R * .25, R, skin, 1.18);
+      for (const s of [-1, 1]) { const w = Math.max(1, S(r, 3)), h = S(r, 4), ex = Math.round(kx + s * R * .45); r.box('#04202f', ex - w - 1, ky - 1, w * 2 + 3, h + 2); r.box('#ffd23f', ex - w, ky, w * 2 + 1, h); r.box('#04202f', ex, ky, 1, h); for (let q = 0; q <= w * 2; q++) if (s > 0 ? q < w : q > w) r.px(ex - w + q, ky, '#04202f'); }
+      const floor = land(r, { seed: 139, base: r.H * .94, amp: r.H * .06, len: S(r, 44), body: '#1b4d57', rim: '#4f8f8c', lit: '#2f6d70', deep: '#0c3340' });
+      scatter(r, 141, S(r, 15), (x, i) => {
+        const y = floor[clamp(x, 0, r.W - 1)] + 2, kind = rnd(141, i, 1);
+        if (kind < .5) {                                                          // kelp
+          const h = S(r, 24 + 36 * rnd(141, i, 2)), c = kind < .25 ? ['#1c7a5a', '#35b27a'] : ['#155f55', '#25917a'];
+          for (let k = 0; k < h; k++) { const sx = Math.round(x + Math.sin(k / S(r, 6) + i) * S(r, 2)); r.box(c[0], sx, y - k, S(r, 2), 1); if (k % S(r, 5) < 2 && k > 3) r.box(c[1], sx + (Math.floor(k / S(r, 5)) % 2 ? S(r, 2) : -S(r, 3)), y - k, S(r, 3), 1); }
+        } else if (kind < .8) {                                                   // branching coral
+          const c = kind < .65 ? ['#c4488f', '#ff8fcb'] : ['#c9683c', '#ffb27a'];
+          const grow = (bx, by, len, dir, n) => { for (let k = 0; k < len; k++) { r.box(c[0], Math.round(bx + dir * k * .55), by - k, S(r, 2), 1); } const ex = Math.round(bx + dir * len * .55), ey = by - len; r.box(c[1], ex, ey, S(r, 2), S(r, 2)); if (n) { grow(ex, ey, Math.ceil(len * .7), dir - .9, n - 1); grow(ex, ey, Math.ceil(len * .75), dir + .9, n - 1); } };
+          grow(x, y, S(r, 7), 0, 2);
+        } else ball(r, x, y, S(r, 5 + 4 * rnd(141, i, 3)), ['#3f7478', '#28585f', '#174049', '#0c3340'], .7);      // boulder
+      });
+    },
+    // gold ruins on a small moon, facing a ringed world
+    cosmos(r) {
+      sky(r, ['#06040c', '#0a0712', '#110b15', '#1b1210'], .9);
+      for (let y = 0; y < r.H * .85; y++) for (let x = 0; x < r.W; x++) {       // a faint band of dust
+        const X = x - r.mid, d = Math.abs(y - r.H * .42 + X * .32 - (wave(151, X, S(r, 40)) - .5) * r.H * .16) / (r.H * .2);
+        if (d < 1) r.dot(x, y, d < .45 ? '#3a2614' : '#221426', (1 - d) * (.35 + .5 * wave(153, X + y * 2, S(r, 13))));
+      }
+      scatter(r, 155, 3, (x, i) => { const y = rnd(155, i, 1) * r.H * .8; r.px(x, y, rnd(155, i, 2) > .85 ? '#ffe9a8' : '#6b5a3a'); });
+      const cx = spot(r, 1), cy = Math.round(r.H * .3), R = S(r, 21), tilt = -.3;
+      const ring = (front) => { for (let a = 0; a < 720; a++) for (const [k, c] of [[1.45, '#8a6420'], [1.56, '#d9a83a'], [1.67, '#f0cf78'], [1.83, '#8a6420']]) {
+        const t = a / 720 * Math.PI * 2, sy = Math.sin(t) * R * k * .24, x = Math.cos(t) * R * k;
+        if ((sy > 0) === front) r.px(Math.round(cx + x), Math.round(cy + sy + x * tilt), c);
+      } };
+      ring(false);
+      ball(r, cx, cy, R, ['#ffeeb0', '#ffd86b', '#e0a93a', '#a87422', '#6b4416', '#3a240e']);
+      for (let y = -R; y < R; y++) if ([-9, -8, -2, 5, 6, 7, 13].includes(Math.round(y / r.u))) { const half = Math.floor(Math.sqrt(R * R - y * y)); for (let x = -half; x < half * .55; x++) r.dot(cx + x, Math.round(cy + y + x * tilt * .35), '#b07a26', .5); }
+      ring(true);
+      ball(r, spot(r, -1), Math.round(r.H * .2), S(r, 7), ['#e9dcff', '#a995d6', '#5e4c8a', '#2c2347']);
+      land(r, { seed: 161, base: r.H * .86, amp: r.H * .07, len: S(r, 62), body: '#2c200c', rim: '#6b4f1a', deep: '#1b1408' });
+      const top = land(r, { seed: 165, base: r.H * .94, amp: r.H * .06, len: S(r, 50), body: '#463410', rim: '#c4962f', lit: '#77591c', deep: '#241a08' });
+      scatter(r, 167, S(r, 21), (x, i) => {
+        const y = top[clamp(x, 0, r.W - 1)] + 2, k = rnd(167, i, 1);
+        if (k < .5) {                                                             // column, whole or broken
+          const h = S(r, k < .25 ? 32 : 9 + 14 * rnd(167, i, 2)), w = S(r, 3);
+          for (let q = 0; q < h; q++) for (let j = -w; j <= w; j++) r.px(x + j, y - q, j === -w ? '#ffe9a8' : j === w ? '#5c4312' : (j + w) % 2 ? '#d4a437' : '#a87d24');
+          r.box('#f0cf78', x - w - 1, y - 1, w * 2 + 3, 2);
+          if (k < .25) { r.box('#f0cf78', x - w - 1, y - h - 1, w * 2 + 3, 2); r.box('#a87d24', x - w - 2, y - h - 2, w * 2 + 5, 1); }
+          else for (let j = -w; j <= w; j += 2) r.px(x + j, y - h, '#d4a437');
+        } else if (k < .8) {                                                      // crater
+          const w = S(r, 4 + 5 * rnd(167, i, 3)), cyy = y + S(r, 5);
+          for (let q = -w; q <= w; q++) { r.px(x + q, cyy, '#1b1408'); if (Math.abs(q) < w * .7) r.px(x + q, cyy + 1, '#1b1408'); r.px(x + q, cyy + (Math.abs(q) < w * .7 ? 2 : 1), '#8f6b20'); }
+        }
+      });
+    },
+  };
+
+  const cv = document.getElementById('sceneBg'), strip = document.getElementById('cityStrip');
+  let shown = null, target = 0, timer = 0, drawn = '';
+  const zone = () => document.documentElement.dataset.zone || 'city';
+  function paintWorld() {
+    if (!cv || !window.innerWidth || !window.innerHeight) return;
+    const z = PAINT[zone()] ? zone() : 'city', p = shown || 0, cell = window.innerWidth <= 600 ? 3 : 4;
+    const W = Math.ceil(window.innerWidth / cell), H = Math.ceil(window.innerHeight / cell);
+    const key = [z, W, H, cell, z === 'city' ? p : 0].join();
+    if (key === drawn) return;
+    drawn = key;
+    const r = raster(W, H);
+    PAINT[z](r, p);
+    r.put(cv);
+    cv.style.width = W * cell + 'px'; cv.style.height = H * cell + 'px';
   }
+  function paintStrip() {
+    if (shown == null || !strip || strip.hidden || !strip.clientWidth) return;
+    const v = getComputedStyle(document.body), c = (n) => v.getPropertyValue(n).trim();
+    const r = raster(Math.ceil(strip.clientWidth / 3), 20);
+    r.box(c('--bg-2'), 0, 0, r.W, r.H);
+    towers(r, 20, shown, { back: c('--panel'), front: c('--panel-lt'), ground: c('--shadow'), lit: c('--gold'), dim: c('--panel-lt'), dark: c('--bg-2'), beacon: c('--gold') }, LAYERS.slice(1).map((L) => ({ ...L, top: L.lit === 1 ? .8 : 1, lit: L.lit === 1 ? 1 : 0 })));
+    r.put(strip);
+  }
+  const paint = () => { paintWorld(); paintStrip(); };
   function step() {
     const d = target - shown;
     shown = Math.abs(d) < .02 ? target : shown + d * .25;
@@ -998,9 +1334,14 @@ const skyline = (() => {
     timer = shown === target ? 0 : setTimeout(step, 90);      // a few chunky frames, like a sprite
   }
   window.addEventListener('resize', paint);
-  if (strip && window.ResizeObserver) new ResizeObserver(paint).observe(strip);   // also fires when its tab opens
+  if (strip && window.ResizeObserver) new ResizeObserver(paintStrip).observe(strip);   // also fires when its tab opens
+  const thumbs = {};
   return {
     paint,
+    thumb(z) {                                                 // small picture of a world for the skin picker
+      if (!thumbs[z]) { const r = raster(112, 64), c = document.createElement('canvas'); PAINT[z](r, .8); r.put(c); thumbs[z] = c.toDataURL(); }
+      return thumbs[z];
+    },
     set(p, hasGoal) {
       target = clamp(p, 0, 1);
       if (strip) { strip.hidden = !hasGoal; strip.setAttribute('aria-label', 'City ' + Math.floor(target * 100) + '% built'); }
@@ -1032,7 +1373,7 @@ function renderGoal() {
     els.goalFill.style.width = '0%';
     els.goalText.className = 'bar-text';
     els.goalText.textContent = 'SET A SAVINGS GOAL TO BEGIN';
-    skyline.set(0, false);
+    scene.set(0, false);
     renderGoalCoop(false);
     return;
   }
@@ -1043,7 +1384,7 @@ function renderGoal() {
   const done = saved >= target;
 
   els.goalFill.style.width = barW(pct);
-  skyline.set(pct / 100, true);
+  scene.set(pct / 100, true);
   els.goalName.textContent = (guildOn() ? '⚔ ' : '') + state.goal.name;
   els.goalPanel.classList.toggle('complete', done);
   renderGoalCoop(true);
@@ -2153,7 +2494,7 @@ function toggleVault() {
 let oracleIdx = 0;
 let typeTimer = null;
 let typingFull = '';                 // full text of the tip currently being typed (for tap-to-skip)
-function typeBlip() { if (state.soundOn) { try { beep([1180], 0.012, 'square', 0.013); } catch (e) {} } }
+function typeBlip() { if (audioCtx && audioCtx.state === 'running') beep([1180], 0.012, 'square', 0.013); }
 function typewrite(el, text) {
   if (typeTimer) { clearInterval(typeTimer); typeTimer = null; }
   typingFull = text;
@@ -2227,15 +2568,15 @@ function openChest() {
 }
 
 /* ---------------- UNLOCKABLE THEMES ---------------- */
-// Each theme unlocks by level (lv), by balance (bal, see MILESTONE) or by a rule (req + reqLabel).
+// Each theme unlocks by level (lv), by balance (bal, see MILESTONE) or by a rule (req). How to unlock one is kept secret in the app.
 const THEMES = [
   { id: 'default', name: 'CLASSIC',  lv: 1, sw: ['#0b0b1f', '#ffd23f'] },
-  { id: 'gameboy', name: 'HANDHELD', bal: 50,  sw: ['#0f380f', '#9bbc0f'] },
-  { id: 'snes',    name: '16-BIT',   bal: 75,  sw: ['#211a3a', '#b6a6ff'] },
-  { id: 'arcade',  name: 'ARCADE',   bal: 100, sw: ['#05050a', '#ff2fd0'] },
-  { id: 'mario',   name: 'FANTASY',  bal: 125, sw: ['#5c94fc', '#e52521'] },
-  { id: 'undersea', name: 'UNDERSEA', bal: 150, sw: ['#06283d', '#2fd0c0'] },
-  { id: 'midas',   name: 'MIDAS',    req: () => state.questsDone.length >= CHALLENGES.length, reqLabel: 'ALL QUESTS', sw: ['#120d02', '#ffd23f'] },
+  { id: 'gameboy', name: 'HANDHELD', bal: 50,  sw: ['#0f2e10', '#c3e02e'] },
+  { id: 'snes',    name: '16-BIT',   bal: 75,  sw: ['#120d24', '#c4a0ff'] },
+  { id: 'arcade',  name: 'ARCADE',   bal: 100, sw: ['#05050c', '#ff5cd6'] },
+  { id: 'mario',   name: 'FANTASY',  bal: 125, sw: ['#1c1030', '#62d6ca'] },
+  { id: 'undersea', name: 'UNDERSEA', bal: 150, sw: ['#04202f', '#4fe0d2'] },
+  { id: 'midas',   name: 'MIDAS',    req: () => state.questsDone.length >= CHALLENGES.length, sw: ['#0a0712', '#ffd54a'] },
 ];
 function themeUnlocked(t) {
   if (t.bal) return totals().balance >= goalAmt(t.bal);
@@ -2243,8 +2584,11 @@ function themeUnlocked(t) {
   return levelFor(totalXp()) >= (t.lv || 1);
 }
 function applyTheme(id) {
-  if (id && id !== 'default') document.body.dataset.theme = id;
-  else delete document.body.dataset.theme;
+  const skin = THEMES.find((t) => t.id === id) || THEMES[0];
+  // on <html> too: the page's own background and the scrollbar live up there
+  document.body.dataset.theme = document.documentElement.dataset.theme = skin.id;
+  const bar = document.querySelector('meta[name="theme-color"]');
+  if (bar) bar.content = skin.sw[0];
 }
 // when the player picks a skin that has its own theme song, switch the jukebox
 // to it — but only if music is already playing, so we never start audio uninvited
@@ -2253,7 +2597,7 @@ function playSkinTrack(id) {
   const i = TRACKS.findIndex((t) => t.skin === id);
   if (i < 0 || i === state.musicTrack) return;
   state.musicTrack = i; save(); setMusicLabel();
-  stopMusic(); music.step = 0; startMusic();
+  syncMusic();
   showToast('♫ ' + TRACKS[i].name + ' THEME');
 }
 function renderThemes() {
@@ -2269,7 +2613,9 @@ function renderThemes() {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'theme-btn' + (state.theme === t.id ? ' active' : '') + (unlocked ? '' : ' locked');
-    btn.innerHTML = `<span class="sw"><i style="background:${t.sw[0]}"></i><i style="background:${t.sw[1]}"></i><i style="background:${t.sw[1]}"></i><i style="background:${t.sw[0]}"></i></span><span class="theme-name">${t.name}</span><span class="lock">${unlocked ? (state.theme === t.id ? '✓' : '') : '🔒'}</span>`;
+    const world = (ZONES.find((z) => z.skin === t.id) || ZONES[0]).id;
+    btn.innerHTML = `<img src="${scene.thumb(world)}" alt=""><span class="theme-name">${t.name}</span><span class="lock">${state.theme === t.id ? '✓ ON' : unlocked ? 'WEAR' : '🔒 LOCKED'}</span>`;
+    if (state.theme === t.id) btn.setAttribute('aria-current', 'true');
     if (unlocked) {
       btn.addEventListener('click', () => {
         state.theme = t.id; save(); applyTheme(t.id); sfx.click(); renderThemes();
@@ -2278,7 +2624,7 @@ function renderThemes() {
         playSkinTrack(t.id);
       });
     } else {
-      btn.addEventListener('click', () => { sfx.error(); showToast('🔒 ' + t.name + ': ' + (t.bal ? 'REACH A ' + goalLabel(t.bal) + ' BALANCE' : t.req ? 'FINISH ' + t.reqLabel : 'REACH LV.' + t.lv)); });
+      btn.addEventListener('click', () => { sfx.error(); showToast('🔒 ' + t.name + ' IS STILL LOCKED. KEEP PLAYING!'); });
     }
     els.themeGrid.appendChild(btn);
   });
@@ -2302,6 +2648,8 @@ const ZONES = [
   { id: 'cosmos', name: 'THE COSMOS',    icon: '🌌', allDeeds: true,  skin: 'midas' },
 ];
 // how brightly the starfield burns in each zone — dim in the city, blazing in space
+// how much of the real time of day reaches each world; no sun or moon where it is 0
+const ZONE_SKY = { city: 1, meadow: 0.25, peak: 0.55, desert: 0, cave: 0, undersea: 0, cosmos: 0 };
 const ZONE_STAR = { city: 0.12, meadow: 0.22, cave: 0.38, peak: 0.52, desert: 0.68, undersea: 0.4, cosmos: 1.5 };
 function renderZone() {
   // your ACTIVE SKIN decides which realm you stand in — skin, zone, and music
@@ -2309,7 +2657,7 @@ function renderZone() {
   // biome background + starfield brightness via data-zone (no header UI).
   const z = ZONES.find((zz) => zz.skin === state.theme) || ZONES[0];
   document.documentElement.dataset.zone = z.id;
-  skyline.paint();     // the goal strip wears the skin's colours
+  scene.paint();
   // arm the zone cross-fade only AFTER the first paint, so the initial biome
   // background snaps into place instead of animating in (the "flying" skyline)
   if (!renderZone._armed) {
@@ -3246,8 +3594,11 @@ function applySave(data) {
   state.soundOn = data.soundOn !== false;
   state.musicOn = !!data.musicOn;
   state.musicTrack = Number(data.musicTrack) || 0;
+  if (data.sfxVol != null) state.sfxVol = cleanVol(data.sfxVol);
+  if (data.musicVol != null) state.musicVol = cleanVol(data.musicVol);
+  setVolumes();
   setMusicLabel();
-  if (state.musicOn) startMusic(); else stopMusic();
+  syncMusic();
   state.budgetBreached = !!data.budgetBreached;
   state.goalCelebrated = !!data.goalCelebrated;
   state.bounties = (data.bounties && typeof data.bounties === 'object') ? data.bounties : null;
@@ -3280,7 +3631,7 @@ function applySave(data) {
   if (els.guildP2) els.guildP2.value = playerName('p2');
   save();
   sfx.coin();
-  els.mute.textContent = '♪ SOUND: ' + (state.soundOn ? 'ON' : 'OFF');
+  showAudio();
   applyCurrency();
   renderAll();
 }
@@ -3504,17 +3855,32 @@ function exportPDF() {
 }
 
 function resetAll() {
-  if (!confirm('ERASE YOUR ENTIRE SAVE FILE?\nThis cannot be undone.' + (readSlots().some(Boolean) ? '\n\nYour Memory Card slots are kept. Delete them there if you want them gone too.' : ''))) return;
-  state.transactions = [];
+  if (!confirm('ERASE YOUR ENTIRE SAVE FILE?\n\nThis deletes all entries, budgets, goals, debts, investments, savings and game progress. It cannot be undone.\n\nKept: your currency, sound and effects settings' + (state.pinHash ? ', and your PIN' : '') + '.' + (readSlots().some(Boolean) ? '\n\nYour Memory Card slots are kept too. Delete them there if you want them gone.' : ''))) return;
+  const keep = {};
+  ['soundOn', 'musicOn', 'sfxVol', 'musicVol', 'effects', 'currency', 'pinHash', 'pinLen'].forEach((k) => { keep[k] = state[k]; });
+  state = { ...JSON.parse(BLANK_SAVE), ...keep, onboarded: true };
   save();
-  // an explicit erase must not be resurrected from the rolling backup — drop it
-  // now (plaintext write is sync) and again once the encrypted chain lands
+  // the screen still holds the old game: form, filters, names, skin and song
+  resetForm();
+  currentFilter = 'all'; catFilterVal = 'all'; monthFilterVal = 'all'; playerFilterVal = 'all';
+  els.catFilter.value = 'all';
+  document.querySelectorAll('.filter-btn').forEach((b) => b.classList.toggle('active', b.dataset.filter === 'all'));
+  applyTheme(state.theme);
+  document.body.classList.remove('rainbow');
+  setGuildLabel();
+  if (els.guildSetup) els.guildSetup.hidden = true;
+  if (els.guildP1) els.guildP1.value = playerName('p1');
+  if (els.guildP2) els.guildP2.value = playerName('p2');
+  setMusicLabel();
+  syncMusic();
+  sfx.delete();
+  renderAll();
+  // an explicit erase must not be resurrected from the rolling backup — drop it now
+  // (plaintext writes are sync) and again once any encrypted writes have landed
   const dropBackup = () => { try { localStorage.removeItem(BACKUP_KEY); } catch (e) {} };
   dropBackup();
   saveChain.then(dropBackup);
-  sfx.delete();
   showToast('SAVE FILE ERASED. FRESH START!');
-  renderAll();
 }
 
 /* ============================================================
@@ -3727,7 +4093,7 @@ function lockKey(k) {
             setMusicLabel();
           }
           // resume music only now that the lock is gone (kept silent behind it)
-          if (state.musicOn) { try { startMusic(); } catch (e) {} }
+          syncMusic();
         } else {
           lockShake(); sfx.error(); els.lockSub.textContent = 'WRONG PIN — TRY AGAIN';
           lock.buf = ''; renderLockDots(); showWait();
@@ -4117,9 +4483,13 @@ els.monthFilter.addEventListener('change', () => { monthFilterVal = els.monthFil
 
 els.mute.addEventListener('click', () => {
   state.soundOn = !state.soundOn;
-  els.mute.textContent = '♪ SOUND: ' + (state.soundOn ? 'ON' : 'OFF');
+  showAudio();
   save();
   if (state.soundOn) sfx.click();
+});
+[['sfxVol', els.sfxVol], ['musicVol', els.musicVol]].forEach(([key, el]) => {
+  el.addEventListener('input', () => { state[key] = cleanVol(el.value); setVolumes(); });
+  el.addEventListener('change', () => { save(); if (key === 'sfxVol') sfx.coin(); });   // let them hear the new level
 });
 
 /* ============================================================
@@ -4129,7 +4499,7 @@ els.mute.addEventListener('click', () => {
 // plaintext save, or only after a correct PIN unlocks an encrypted one
 function finishBoot() {
   migrate();   // normalise the guild + stamp legacy entries with an owner
-  els.mute.textContent = '♪ SOUND: ' + (state.soundOn ? 'ON' : 'OFF');
+  showAudio();
   applyTheme(state.theme);
   applyCurrency();
   setFxLabel();
@@ -4159,7 +4529,7 @@ function init() {
   renderPinButtons();
   if (encryptedWrapper) {
     // the save is encrypted — gate first; finishBoot() runs after a correct PIN
-    els.mute.textContent = '♪ SOUND: ' + (state.soundOn ? 'ON' : 'OFF');
+    showAudio();
     showLock('unlock');
     return;
   }
@@ -4399,9 +4769,9 @@ function bgDpr() {
     city:     { kind: 'rain' },
     peak:     { kind: 'snow' },
     undersea: { kind: 'fish',  cols: ['#ff9f1c', '#2fd0c0', '#ff6bc4', '#ffd23f'] },
-    meadow:   { kind: 'mote',  cols: ['#6cd957', '#a8e063', '#ffd23f'] },   // pollen / leaves
+    meadow:   { kind: 'mote',  cols: ['#86a51a', '#a9c95a', '#c3e02e'] },   // pollen, in LCD greens
     cave:     { kind: 'mote',  cols: ['#b06bff', '#2fd0c0', '#ff6bc4'] },   // crystal sparks
-    desert:   { kind: 'mote',  cols: ['#ffd23f', '#ffe08a', '#ffffff'] },   // fantasy fairy dust
+    desert:   { kind: 'mote',  cols: ['#ffcf7a', '#f2a765', '#ffe9c0'] },   // blowing sand
     cosmos:   { kind: 'mote',  cols: ['#ffd23f', '#ffffff', '#b06bff'] },   // stardust
   };
   let w, h, mode = null, key = '', parts = [], flash = 0;
@@ -4504,114 +4874,213 @@ function bgDpr() {
 
 /* ============================================================
    CHIPTUNE BACKGROUND MUSIC (generated live, looping)
+   A song is a few 32-step parts played in the order of `form`, so it runs
+   30 seconds or more before it repeats. Each part is a melody ("." rest,
+   "-" hold the last note) over eight chords of four steps each.
 ============================================================ */
 const N2F = (n) => 440 * Math.pow(2, (n - 69) / 12); // MIDI note -> frequency
-// jukebox: cycle OFF -> CALM -> COZY TOWN -> OFF with the MUSIC button
-// One original chiptune theme PER unlockable skin, in the same order as THEMES.
+const PITCH = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+const pitch = (s) => PITCH[s[0]] + (s[1] === '#' ? 1 : s[1] === 'b' ? -1 : 0);
+const PART_STEPS = 32;
+// "C5 . E5 -" → one [midi note, length in steps] per step, or null
+function readLead(str) {
+  const out = [];
+  let last = null;
+  str.split(/[\s|]+/).filter(Boolean).forEach((s) => {
+    if (s === '-') { if (last) last[1] += 1; out.push(null); return; }
+    last = s === '.' ? null : [12 * (Number(s.slice(-1)) + 1) + pitch(s), 1];
+    out.push(last);
+  });
+  return out;
+}
+// "Am" → bass root (E2–D#3) and the chord's third
+function readChord(s) {
+  const low = 36 + ((pitch(s) + 12) % 12);
+  return { root: low < 40 ? low + 12 : low, third: s.endsWith('m') ? 3 : 4 };
+}
+function song(o) {
+  const parts = {};
+  Object.keys(o.parts).forEach((k) => {
+    const [chords, lead] = o.parts[k];
+    parts[k] = { chords: chords.split(/[\s|]+/).filter(Boolean).map(readChord), lead: readLead(lead) };
+  });
+  return { ...o, parts, steps: o.form.length * PART_STEPS };
+}
+// One original theme PER unlockable skin, in the same order as THEMES.
 // Each `skin` id ties a track to its palette so picking a skin auto-plays its song.
+// `vol` evens out the loudness between songs.
 const TRACKS = [
-  { // CLASSIC (default skin): heroic 8-bit overworld march — C–G–Am–F oom-pah + bright square hero line
-    name: 'CLASSIC', stepMs: 170, drone: false, skin: 'default',
-    bass: [48, 55, 48, 55, 43, 50, 43, 50, 45, 52, 45, 52, 41, 48, 41, 48], bassType: 'triangle', bassDur: 0.14, bassVol: 0.05,
-    lead: [72, 0, 72, 74, 76, 0, 79, 0, 77, 0, 76, 74, 72, 0, 67, 0], leadType: 'square', leadDur: 0.15, leadVol: 0.04,
-    twinkle: [84, 88, 91],
+  { // CLASSIC (default skin): heroic 8-bit overworld march
+    name: 'CLASSIC', skin: 'default', stepMs: 170, vol: 2.7, form: 'AABACB', back: 'oompah',
+    leadType: 'square', leadDur: 0.15, leadVol: 0.04,
+    parts: {
+      A: ['C Em F C | Am F G G', 'C5 . C5 D5  E5 . G5 .  F5 . E5 D5  C5 . G4 . | A4 . C5 E5  F5 . E5 D5  D5 . G5 F5  D5 - - .'],
+      B: ['F G Em Am | F G C C', 'A5 . G5 F5  G5 . F5 D5  E5 . D5 B4  C5 - - . | A4 . C5 F5  G5 . F5 D5  E5 - D5 -  C5 - - .'],
+      C: ['Am Em F C | Dm Am F G', 'E5 - - C5  B4 - - G4  A4 - C5 -  G4 - - . | D5 - - F5  E5 - - C5  A4 - C5 D5  B4 - D5 G5'],
+    },
   },
-  { // HANDHELD skin: lo-fi monochrome handheld — thin pulse bass + bouncy A-minor-pentatonic blips, no pads
-    name: 'HANDHELD', stepMs: 140, drone: false, skin: 'gameboy',
-    bass: [45, 45, 52, 45, 41, 41, 48, 41, 43, 43, 50, 43, 40, 40, 47, 40], bassType: 'square', bassDur: 0.09, bassVol: 0.045,
-    lead: [69, 72, 76, 72, 74, 72, 69, 0, 67, 69, 72, 69, 76, 74, 72, 0], leadType: 'square', leadDur: 0.1, leadVol: 0.038,
-    twinkle: [81, 84],
+  { // HANDHELD skin: bouncy lo-fi blips in A minor, thin pulse sound
+    name: 'HANDHELD', skin: 'gameboy', stepMs: 140, vol: 3.4, form: 'AABBACAB', back: 'pulse',
+    leadType: 'pulse25', leadDur: 0.11, leadVol: 0.045,
+    parts: {
+      A: ['Am Dm C Am | Am Dm G Am', 'A4 C5 E5 C5  D5 C5 A4 .  G4 A4 C5 A4  E5 D5 C5 . | A4 C5 E5 G5  F5 E5 D5 .  B4 D5 G5 D5  A4 - - .'],
+      B: ['F G C Am | F G Am Am', 'C5 . A4 C5  D5 . B4 D5  E5 G5 E5 C5  A4 - . A4 | C5 . A4 C5  D5 . G5 D5  E5 D5 C5 B4  A4 - - .'],
+      C: ['Dm Am Dm Am | F C E E', 'F5 . D5 .  E5 . C5 .  D5 F5 A5 F5  E5 - - . | A4 . C5 F5  G4 . C5 E5  E5 D5 B4 G#4  B4 - E5 -'],
+    },
   },
-  { // 16-BIT skin: lush 16-bit dream — sustained sine pads (F–Dm–Bb–C) under a flowing triangle melody
-    name: '16-BIT', stepMs: 230, drone: false, skin: 'snes',
-    pad: [41, 0, 0, 0, 38, 0, 0, 0, 46, 0, 0, 0, 48, 0, 0, 0], padDur: 1.8,
-    lead: [0, 0, 77, 81, 84, 0, 81, 77, 0, 0, 74, 77, 81, 0, 77, 74], leadType: 'triangle', leadDur: 0.5, leadVol: 0.038,
-    twinkle: [89, 93, 96],
+  { // 16-BIT skin: lush, slow dream with sustained chords
+    name: '16-BIT', skin: 'snes', stepMs: 230, vol: 2.2, form: 'AABACB', back: 'pad',
+    leadType: 'triangle', leadDur: 0.5, leadVol: 0.05,
+    parts: {
+      A: ['F F Bb Dm | Bb C F C', '. . F5 A5  C6 . A5 F5  . . D5 F5  A5 . F5 D5 | . . D5 F5  G5 - E5 C5  F5 - - A5  G5 - - .'],
+      B: ['Dm Am Bb F | Gm Dm C C', 'A5 - - F5  E5 - - C5  D5 - F5 -  C5 - - . | Bb4 - D5 G5  F5 - - D5  E5 - G5 -  C6 - - .'],
+      C: ['Bb C Am Dm | Gm C F F', 'D5 - F5 Bb5  G5 - - E5  A5 - - E5  F5 - - D5 | G5 - Bb5 -  E5 - G5 -  A5 - - -  F5 - - .'],
+    },
   },
-  { // ARCADE skin: neon coin-op attract mode — fast descending-chromatic square pulse + flashy high riff
-    name: 'ARCADE', stepMs: 130, drone: false, skin: 'arcade',
-    bass: [45, 45, 45, 45, 44, 44, 44, 44, 43, 43, 43, 43, 42, 42, 42, 42], bassType: 'square', bassDur: 0.09, bassVol: 0.05,
-    lead: [81, 0, 84, 81, 88, 0, 84, 81, 80, 0, 83, 80, 87, 0, 83, 80], leadType: 'square', leadDur: 0.1, leadVol: 0.04,
-    twinkle: [93, 96], twinkleCluster: true,
+  { // ARCADE skin: neon coin-op attract mode, chords sliding down by half steps
+    name: 'ARCADE', skin: 'arcade', stepMs: 130, vol: 3.9, form: 'AABBACAB', back: 'drive',
+    leadType: 'pulse25', leadDur: 0.1, leadVol: 0.045,
+    parts: {
+      A: ['Am Am G#m G#m | G G E E', 'A5 . C6 A5  E6 . C6 A5  G#5 . B5 G#5  D#6 . B5 G#5 | G5 . B5 G5  D6 . B5 G5  G#5 . B5 E6  D6 B5 G#5 .'],
+      B: ['Am F C G | Am F E E', 'E5 A5 C6 A5  F5 A5 C6 A5  E5 G5 C6 G5  D5 G5 B5 . | E5 A5 C6 E6  C6 A5 F5 .  E5 G#5 B5 E6  B5 - - .'],
+      C: ['Dm Dm Am Am | F G Am Am', 'D6 - A5 F5  D6 - A5 .  C6 - A5 E5  C6 - A5 . | A5 C6 F5 A5  B5 D6 G5 B5  A5 . E5 .  A5 - - .'],
+    },
   },
-  { // FANTASY skin: original bouncy storybook-platformer romp — C–Am–F–G oom-pah
-    name: 'FANTASY', stepMs: 150, drone: false, skin: 'mario',
-    bass: [48, 55, 48, 55, 45, 52, 45, 52, 41, 48, 41, 48, 43, 50, 43, 50], bassType: 'triangle', bassDur: 0.13, bassVol: 0.05,
-    lead: [72, 76, 79, 0, 76, 72, 69, 0, 77, 81, 84, 0, 79, 74, 67, 0], leadType: 'square', leadDur: 0.12, leadVol: 0.04,
-    twinkle: [88, 91, 96],
+  { // FANTASY skin: bouncy storybook romp
+    name: 'FANTASY', skin: 'mario', stepMs: 150, vol: 2.8, form: 'AABACABC', back: 'oompah',
+    leadType: 'square', leadDur: 0.12, leadVol: 0.04,
+    parts: {
+      A: ['C Am F G | C Am Dm G', 'C5 E5 G5 .  E5 C5 A4 .  F5 A5 C6 .  G5 D5 G4 . | C5 E5 G5 .  A5 G5 E5 .  F5 . D5 F5  G5 - B4 .'],
+      B: ['F C G C | F C D G', 'A5 . F5 A5  G5 . E5 .  F5 D5 B4 D5  E5 - C5 . | A5 . F5 A5  G5 . E5 C5  D5 F#5 A5 F#5  G5 - - .'],
+      C: ['Am Em F C | F C G C', 'C5 . A4 C5  B4 . G4 .  A4 C5 F5 .  E5 - C5 . | F5 A5 F5 C5  E5 G5 E5 .  D5 G5 B4 D5  C5 - - .'],
+    },
   },
-  { // UNDERSEA skin: slow, mysterious deep-water theme — open-fifth sine pads + a sparse drifting lead with bubble twinkles
-    name: 'UNDERSEA', stepMs: 185, drone: true, droneNote: 31, droneDur: 3.2, skin: 'undersea',
-    pad: [43, 0, 0, 0, 41, 0, 0, 0, 46, 0, 0, 0, 38, 0, 0, 0], padChord: [0, 7, 12], padDur: 2.0,
-    lead: [0, 0, 69, 72, 0, 74, 72, 69, 0, 0, 67, 69, 0, 72, 69, 67], leadType: 'sine', leadDur: 0.55, leadVol: 0.035,
-    twinkle: [81, 84, 88, 91], twinkleCluster: true,
+  { // UNDERSEA skin: slow, mysterious deep water, with a sparse drifting melody
+    name: 'UNDERSEA', skin: 'undersea', stepMs: 185, vol: 2.1, form: 'AABACB', back: 'open',
+    leadType: 'triangle', leadDur: 0.55, leadVol: 0.045,
+    parts: {
+      A: ['Dm Dm C Am | Bb C Dm Dm', '. . A4 C5  . D5 C5 A4  . . G4 A4  . C5 A4 G4 | . . F4 Bb4  . C5 G4 E4  A4 - - -  . . . .'],
+      B: ['Gm Dm Bb C | Gm Bb Am Am', 'D5 - - Bb4  A4 - - F4  . . D5 F5  E5 - - C5 | Bb4 - D5 -  F5 - D5 -  E5 - C5 -  A4 - - .'],
+      C: ['Dm F Gm Bb | C Am Dm Dm', 'A5 - - F5  . . C5 F5  D5 - - G5  . . F5 D5 | E5 - G5 -  C5 - E5 -  D5 - - -  . . . .'],
+    },
   },
-  { // MIDAS skin: regal golden fanfare — major-triad pads (C–F–G–C) under a shimmering ascending hero line
-    name: 'MIDAS', stepMs: 195, drone: false, skin: 'midas',
-    pad: [48, 0, 0, 0, 41, 0, 0, 0, 43, 0, 0, 0, 48, 0, 0, 0], padChord: [0, 4, 7], padDur: 1.3,
-    lead: [72, 76, 79, 84, 0, 83, 79, 76, 77, 81, 84, 89, 0, 84, 79, 84], leadType: 'square', leadDur: 0.2, leadVol: 0.045,
-    twinkle: [91, 96, 98],
+  { // MIDAS skin: regal golden fanfare over held chords
+    name: 'MIDAS', skin: 'midas', stepMs: 195, vol: 2.4, form: 'AABACB', back: 'pad',
+    leadType: 'square', leadDur: 0.2, leadVol: 0.04,
+    parts: {
+      A: ['C G F C | Am F G G', 'C5 E5 G5 C6  . B5 G5 E5  F5 A5 C6 F6  . C6 G5 C6 | E5 A5 C6 E6  . C6 A5 F5  D5 G5 B5 D6  . B5 G5 .'],
+      B: ['F C F G | F Em Dm G', 'A5 - F5 A5  G5 - E5 G5  F5 - A5 C6  B5 - - . | C6 - A5 F5  B5 - G5 E5  A5 - F5 D5  G5 - - .'],
+      C: ['Am Em F C | F G C C', 'C6 - - A5  B5 - - G5  A5 - F5 -  G5 - - . | A5 C6 F5 A5  B5 D6 G5 B5  C6 - - G5  C6 - - .'],
+    },
   },
-];
-const music = { timer: null, step: 0 };
+].map(song);
+// The Deep has its own slow song per floor
+const DEEP_TRACKS = {
+  trading: song({
+    stepMs: 380, vol: 2.5, form: 'AAB', back: 'open', leadType: 'triangle', leadDur: 0.5, leadVol: 0.045,
+    parts: {
+      A: ['C C G Am | F C Dm G', 'C5 E5 G5 C6  . G5 E5 C5  . . D5 G5  E5 - C5 . | F5 - A5 .  G5 - E5 .  D5 F5 A5 -  G5 - - .'],
+      B: ['Am Em F C | Dm Am G G', 'E5 - - C5  B4 - - G4  A4 - C5 -  E5 - - . | F5 - D5 .  C5 - E5 .  D5 - B4 -  G4 - - .'],
+    },
+  }),
+  invest: song({
+    stepMs: 420, vol: 2.5, form: 'AAB', back: 'open', leadType: 'triangle', leadDur: 0.5, leadVol: 0.045,
+    parts: {
+      A: ['Em C G D | Em C D D', 'E5 G5 B5 D6  C6 B5 G5 E5  D5 - G5 .  A5 - F#5 . | E5 G5 B5 -  C6 - G5 E5  F#5 - A5 -  D5 - - .'],
+      B: ['G D Am Em | C G D B', 'B5 - - G5  A5 - - F#5  E5 - A5 C6  B5 - - . | G5 - E5 -  D5 - G5 -  F#5 - D5 -  B4 - D#5 F#5'],
+    },
+  }),
+  debt: song({
+    stepMs: 470, vol: 2.5, form: 'AAB', back: 'open', leadType: 'triangle', leadDur: 0.6, leadVol: 0.045,
+    parts: {
+      A: ['Gm Gm Eb D | Gm Cm D D', 'G4 - Bb4 -  D5 - Bb4 -  G4 - Eb4 .  F#4 - A4 . | G4 - Bb4 D5  Eb5 - C5 .  D5 - - C5  A4 - F#4 .'],
+      B: ['Cm Gm Ab Eb | Cm Gm D D', 'Eb5 - - C5  D5 - - Bb4  C5 - Ab4 -  Bb4 - G4 . | C5 - Eb5 G5  D5 - Bb4 .  A4 - C5 -  F#4 - - .'],
+    },
+  }),
+};
 function curTrack() { return TRACKS[state.musicTrack] || TRACKS[0]; }
 
-function mNote(freq, dur, type, vol) {
+// a thin 25% pulse wave: its overtones are what a phone speaker can still play
+const pulseWaves = new WeakMap();
+function pulse25(ctx) {
+  let w = pulseWaves.get(ctx);
+  if (!w) {
+    const re = new Float32Array(32), im = new Float32Array(32);
+    for (let n = 1; n < 32; n++) re[n] = Math.sin(Math.PI * n / 4) * 2 / (n * Math.PI);
+    w = ctx.createPeriodicWave(re, im);
+    pulseWaves.set(ctx, w);
+  }
+  return w;
+}
+function mNote(out, t, midi, dur, type, vol) {
+  const ctx = out.context, osc = ctx.createOscillator(), g = ctx.createGain();
+  if (type === 'pulse25') osc.setPeriodicWave(pulse25(ctx)); else osc.type = type;
+  osc.frequency.value = N2F(midi);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + 0.015);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  osc.connect(g); g.connect(out);
+  osc.start(t); osc.stop(t + dur + 0.03);
+}
+function playStep(s, step, t, out) {
+  const part = s.parts[s.form[Math.floor(step / PART_STEPS)]];
+  const i = step % PART_STEPS, beat = i % 4, sec = s.stepMs / 1000;
+  const { root, third } = part.chords[i >> 2];
+  // every low note also sounds an octave or more up, so small speakers carry it
+  if (s.back === 'pad' || s.back === 'open') {
+    if (beat === 0) {
+      const dur = sec * 4 * 1.15;
+      const notes = s.back === 'pad' ? [12, 12 + third, 19] : [12, 19, 24];
+      mNote(out, t, root, dur, 'triangle', 0.04);
+      notes.forEach((n) => mNote(out, t, root + n, dur, 'pulse25', 0.02));
+    }
+  } else {
+    const up = s.back === 'drive' ? 0 : s.back === 'pulse' ? (beat === 2 ? 7 : 0) : (beat % 2 ? 7 : 0);
+    mNote(out, t, root + up, sec * 0.85, 'triangle', 0.05);
+    mNote(out, t, root + up + 12, sec * 0.7, 'pulse25', 0.028);
+  }
+  const m = part.lead[i];
+  if (m) mNote(out, t, m[0], s.leadDur + (m[1] - 1) * sec, s.leadType, s.leadVol);
+  // now and then a high sparkle, always a note of the current chord
+  if (Math.random() < 0.15) mNote(out, t, root + 48 + [0, third, 7][Math.floor(Math.random() * 3)], 0.3, 'sine', 0.018);
+}
+
+// Notes are booked a little ahead on the audio clock, so a busy screen can't make the beat stumble.
+const player = { song: null, timer: null, out: null, step: 0, next: 0 };
+function pumpSong() {
+  const p = player, now = audioCtx.currentTime;
+  if (p.next < now) p.next = now + 0.05;
+  while (p.next < now + 0.25) {
+    playStep(p.song, p.step, p.next, p.out);
+    p.step = (p.step + 1) % p.song.steps;
+    p.next += p.song.stepMs / 1000;
+  }
+}
+function stopSong() {
+  const { out, timer } = player;
+  if (!player.song) return;
+  clearInterval(timer);
+  player.song = player.timer = player.out = null;
+  out.gain.setTargetAtTime(0, audioCtx.currentTime, 0.03);   // fade, so held notes don't click or linger
+  setTimeout(() => out.disconnect(), 400);
+}
+// One place decides what should be playing: nothing, the skin's song, or The Deep's.
+function syncMusic() {
+  const want = !state.musicOn || document.hidden || lockOpen() ? null
+    : document.body.classList.contains('deep-open') ? (DEEP_TRACKS[state.deepFloor] || DEEP_TRACKS.trading)
+      : curTrack();
+  if (want === player.song) return;
+  stopSong();
+  if (!want) return;
   try {
     const ctx = getAudio();
-    const t = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const g = ctx.createGain();
-    osc.type = type; osc.frequency.value = freq;
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(vol, t + 0.02);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    osc.connect(g); g.connect(ctx.destination);
-    osc.start(t); osc.stop(t + dur + 0.03);
+    const out = ctx.createGain();
+    out.gain.value = want.vol;
+    out.connect(musicOut);
+    Object.assign(player, { song: want, out, step: 0, next: 0 });
+    pumpSong();
+    player.timer = setInterval(pumpSong, 60);
   } catch (e) { /* audio unavailable */ }
-}
-function musicTick() {
-  const tk = curTrack();
-  const i = music.step % 16;
-  if (tk.drone && i === 0) {                       // low sustained drone (optionally detuned)
-    const dn = tk.droneNote || 36, dd = tk.droneDur || 2.6;
-    mNote(N2F(dn), dd, 'sine', 0.03);
-    if (tk.droneDetune) mNote(N2F(dn) * 1.005, dd, 'sine', 0.02);
-  }
-  if (tk.bass) {                                   // driving staccato bass
-    const b = tk.bass[i];
-    if (b) mNote(N2F(b), tk.bassDur || 0.12, tk.bassType || 'square', tk.bassVol || 0.045);
-  }
-  if (tk.pad) {                                    // sustained chord (intervals from padChord)
-    const p = tk.pad[i];
-    if (p) {
-      const pd = tk.padDur || 1.9;
-      const chord = tk.padChord || [0, 7, 12];
-      const vols = [0.05, 0.03, 0.018];
-      chord.forEach((off, idx) => mNote(N2F(p + off), pd, tk.padType || 'sine', vols[idx] != null ? vols[idx] : 0.018));
-    }
-  }
-  if (tk.lead) {
-    const m = tk.lead[i];
-    if (m) mNote(N2F(m), tk.leadDur || 0.5, tk.leadType || 'triangle', tk.leadVol || 0.04);
-  }
-  if (tk.twinkle && Math.random() < 0.2) {
-    const tw = tk.twinkle[Math.floor(Math.random() * tk.twinkle.length)];
-    mNote(N2F(tw), 0.32, 'sine', 0.02);
-    if (tk.twinkleCluster) mNote(N2F(tw + 1), 0.32, 'sine', 0.012); // dissonant minor-2nd shimmer
-  }
-  music.step += 1;
-}
-function startMusic() {
-  if (music.timer) return;
-  // The Deep runs its own ambient BGM — never let the dashboard track overlap it.
-  if (document.body.classList.contains('deep-open')) return;
-  try { getAudio(); } catch (e) { return; }
-  musicTick();
-  music.timer = setInterval(musicTick, curTrack().stepMs);
-}
-function stopMusic() {
-  if (music.timer) { clearInterval(music.timer); music.timer = null; }
 }
 function setMusicLabel() { els.music.textContent = state.musicOn ? ('♫ ' + curTrack().name) : '♫ MUSIC: OFF'; }
 // a track is locked until its related skin is unlocked (CLASSIC/default is always free)
@@ -4633,8 +5102,7 @@ function cycleMusic() {
   }
   save();
   setMusicLabel();
-  stopMusic();
-  if (state.musicOn) { music.step = 0; startMusic(); }
+  syncMusic();
 }
 els.music.addEventListener('click', cycleMusic);
 // if a saved track points at a now-locked skin (e.g. after a restore), fall back to CLASSIC
@@ -4644,7 +5112,7 @@ setMusicLabel();
 // stop the music loop when the app is hidden/backgrounded; resume if it was on
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
-    stopMusic();
+    syncMusic();
     if (audioCtx && audioCtx.state === 'running') audioCtx.suspend();
     lock.hiddenAt = Date.now();
   } else {
@@ -4652,12 +5120,7 @@ document.addEventListener('visibilitychange', () => {
     if (state.pinHash && els.lockOverlay.hidden && lock.hiddenAt && Date.now() - lock.hiddenAt > AUTO_LOCK_MS) {
       showLock('unlock');
     }
-    // stay silent if we came back to a (re)locked screen — resumes after unlock.
-    // also stay silent while diving: The Deep runs its own BGM (see deepBgm).
-    if (state.musicOn && !lockOpen() && !document.body.classList.contains('deep-open')) {
-      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
-      startMusic();
-    }
+    syncMusic();   // stays silent behind the lock screen; resumes after unlock
   }
 });
 // browsers block audio until a gesture — if music was on last session, start on
@@ -4666,7 +5129,7 @@ document.addEventListener('visibilitychange', () => {
 if (state.musicOn) {
   const kick = () => {
     if (lockOpen()) return;   // ignore PIN-pad taps; wait for a gesture after unlock
-    startMusic();
+    syncMusic();
     window.removeEventListener('pointerdown', kick);
     window.removeEventListener('keydown', kick);
   };
@@ -4720,21 +5183,17 @@ if (state.musicOn) {
     }[p];
     return Object.assign({ hf, name: p }, cfg);
   }
+  // a pixel sun or moon, 7×7 cells
+  const DISC = ['..xxx..', '.xxxxx.', 'xxxxxxx', 'xxxxxxx', 'xxxxxxx', '.xxxxx.', '..xxx..'];
+  const MOON = ['..xxx..', '.xxsxx.', 'xsxxxxs', 'xxxxsxx', 'xxsxxxx', '.xxxxs.', '..xxx..'];
   function drawBody(type, x, y, col) {
-    ctx.save();
-    ctx.globalAlpha = 0.22; ctx.fillStyle = col;
-    ctx.beginPath(); ctx.arc(x, y, 22, 0, 7); ctx.fill();      // soft glow
-    ctx.globalAlpha = 1;
-    ctx.beginPath(); ctx.arc(x, y, 12, 0, 7); ctx.fill();      // body
-    if (type === 'moon') {
-      ctx.fillStyle = 'rgba(120,120,160,0.55)';
-      ctx.beginPath(); ctx.arc(x - 4, y - 3, 2.5, 0, 7); ctx.fill();
-      ctx.beginPath(); ctx.arc(x + 4, y + 2, 2, 0, 7); ctx.fill();
-      ctx.beginPath(); ctx.arc(x + 1, y + 5, 1.5, 0, 7); ctx.fill();
-    }
-    ctx.restore();
+    (type === 'moon' ? MOON : DISC).forEach((row, j) => [...row].forEach((ch, i) => {
+      if (ch === '.') return;
+      ctx.fillStyle = ch === 's' ? '#a9a9d0' : col;
+      ctx.fillRect(Math.round(x) + (i - 3) * 4, Math.round(y) + (j - 3) * 4, 4, 4);
+    }));
   }
-  let lastPhase = '';
+  let lastPhase = '', lastZone = '';
   function paint(animate, step) {
     step = step || 1;
     ctx.clearRect(0, 0, w, h);
@@ -4743,18 +5202,22 @@ if (state.musicOn) {
     // where panels cover most of the canvas)
     if (ph.name !== lastPhase) { lastPhase = ph.name; document.documentElement.dataset.daynight = ph.name; }
     // sky tint (top glow) for the time of day
+    const open = ZONE_SKY[document.documentElement.dataset.zone] ?? 1;
     const g = ctx.createLinearGradient(0, 0, 0, h * 0.5);
-    g.addColorStop(0, `rgba(${ph.sky},${ph.skyA})`);
+    g.addColorStop(0, `rgba(${ph.sky},${ph.skyA * open})`);
     g.addColorStop(1, `rgba(${ph.sky},0)`);
     ctx.fillStyle = g; ctx.fillRect(0, 0, w, h * 0.5);
     // sun / moon positioned by time of day
     const frac = ph.hf / 24;
-    drawBody(ph.body, frac * w, 66 + 26 * Math.cos(frac * 2 * Math.PI), ph.bodyCol);
+    // it climbs on the left before noon and sinks on the right after, clear of the title
+    // (phones have no room beside the title, so there it stays in the corner)
+    const side = w < 700 ? Math.round(frac) : frac < .5 ? .03 + .3 * frac : .82 + .3 * (frac - .5);
+    if (open) drawBody(ph.body, clamp(side * w, 22, w - 22), 66 + 26 * Math.cos(frac * 2 * Math.PI), document.documentElement.dataset.zone === 'meadow' ? '#a9c95a' : ph.bodyCol);
     // stars (dimmer by day, and dimmer in low zones — they blaze in THE COSMOS)
     const zmul = ZONE_STAR[document.documentElement.dataset.zone] || 1;
     for (const st of stars) {
       if (animate) { st.y += st.sp * step; if (st.y > h) { st.y = -2; st.x = Math.random() * w; } st.tw += 0.05 * step; }
-      ctx.globalAlpha = Math.min(1, (animate ? 0.45 + 0.55 * Math.abs(Math.sin(st.tw)) : 0.8) * ph.starMul * zmul);
+      ctx.globalAlpha = Math.min(1, (animate ? 0.45 + 0.55 * Math.abs(Math.sin(st.tw)) : 0.8) * (open ? ph.starMul : 1) * zmul);
       ctx.fillStyle = st.c;
       ctx.fillRect(st.x | 0, st.y | 0, st.s, st.s);
     }
@@ -4771,9 +5234,10 @@ if (state.musicOn) {
       const step = pace(now);      // capped/scaled twinkle+drift (uncapped on desktop)
       if (step) paint(true, step);
     } else {
-      // static stars: the scene only changes when the day/night phase flips or
+      // static stars: they only change with the skin, when the day/night phase flips or
       // on resize, so redraw then instead of burning a full repaint each frame
-      if (needPaint || phaseInfo().name !== lastPhase) { paint(false, 1); needPaint = false; }
+      const z = document.documentElement.dataset.zone;
+      if (needPaint || z !== lastZone || phaseInfo().name !== lastPhase) { paint(false, 1); needPaint = false; lastZone = z; }
     }
     requestAnimationFrame(loop);
   }
@@ -4898,11 +5362,10 @@ if (state.musicOn) {
   const FALLBACK_IDR = 16000;   // approx USD→IDR used only if the FX feed is unreachable
   let runToken = 0;             // guards against a stale fetch overwriting a newer run
 
-  // Yahoo blocks direct browser calls, so requests go through a relay. Our own
-  // private Cloudflare Worker (cloudflare-worker.js) handles it first — locked to
-  // this site's origin and to Yahoo only. A public proxy is the offline-safe
-  // fallback; if both fail the lab shows labelled synthetic data.
-  const PROXIES = [OWN_PROXY, 'https://corsproxy.io/?url='];
+  // Yahoo blocks direct browser calls, so requests go through our own
+  // private Cloudflare Worker (cloudflare-worker.js), locked to this site's origin
+  // and to Yahoo only. If it fails, the lab shows labelled synthetic data.
+  const PROXIES = [OWN_PROXY];
 
   // two markets: gold & precious metals (USD) and Indonesia / IHSG (IDR).
   // both pull real candles from Yahoo Finance via a CORS proxy (Yahoo blocks
@@ -5227,7 +5690,7 @@ if (state.musicOn) {
   }
   async function fetchHistory(market, id, days) {
     // Yahoo Finance daily candles for both metals and IDX. Try each relay in
-    // turn (your own proxy first, public fallback); caller goes synthetic if all
+    // turn (only our own today); caller goes synthetic if all
     // fail.
     const range = days <= 30 ? '1mo' : days <= 90 ? '3mo' : '1y';
     const yahoo = 'https://query1.finance.yahoo.com/v8/finance/chart/' + id + '?range=' + range + '&interval=1d';
@@ -5510,44 +5973,6 @@ function renderAilments() {
 ============================================================ */
 let renderFarm = () => {};
 let renderDungeon = () => {};
-
-// floor-aware ambient BGM — a tiny generative loop layered on the audio engine.
-// Ducks the main music track while diving, restores it on surfacing.
-const deepBgm = (function () {
-  let timer = null, step = 0, floor = 'trading', resumeMain = false, active = false;
-  const P = {
-    trading: { ms: 380, bass: [36, 0, 43, 0, 38, 0, 45, 0], lead: [60, 64, 67, 72, 0, 67, 64, 60], type: 'sine', vol: 0.03 },
-    invest:  { ms: 420, bass: [40, 0, 47, 0, 45, 0, 52, 0], lead: [64, 67, 71, 74, 72, 71, 67, 64], type: 'triangle', vol: 0.028 },
-    debt:    { ms: 470, bass: [31, 0, 0, 32, 0, 0, 30, 0], lead: [55, 0, 58, 0, 54, 0, 51, 0], type: 'sawtooth', vol: 0.022 },
-  };
-  function tick() {
-    const p = P[floor] || P.trading;
-    const i = step % p.bass.length;
-    if (p.bass[i]) mNote(N2F(p.bass[i]), (p.ms / 1000) * 1.4, p.type, p.vol);
-    if (p.lead[i]) mNote(N2F(p.lead[i]), (p.ms / 1000) * 0.9, 'sine', p.vol * 0.8);
-    step += 1;
-  }
-  function startLoop() { if (timer) return; tick(); timer = setInterval(tick, (P[floor] || P.trading).ms); }
-  function stopLoop() { if (timer) { clearInterval(timer); timer = null; } }
-  function start() {
-    if (!state.soundOn) return;
-    try { getAudio(); } catch (e) { return; }
-    active = true; step = 0;
-    if (state.musicOn && music.timer) { stopMusic(); resumeMain = true; }
-    startLoop();
-  }
-  function stop() {
-    active = false; stopLoop();
-    if (resumeMain && state.musicOn && !document.hidden) startMusic();
-    resumeMain = false;
-  }
-  function setFloor(f) { floor = P[f] ? f : 'trading'; if (active && !document.hidden) { stopLoop(); step = 0; startLoop(); } }
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) stopLoop();
-    else if (active) { try { if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume(); } catch (e) { /* noop */ } startLoop(); }
-  });
-  return { start, stop, setFloor };
-})();
 
 /* ---------------- FLOOR 2 — Investment Floor (farm) ---------------- */
 (function investmentFloor() {
@@ -5853,7 +6278,7 @@ function payoffPlan(debts, budget, strategy) {
     overlay.classList.add('floor-' + f);
     // title stays just "THE DEEP" — the floor is shown by the active tab
     if (nav) nav.querySelectorAll('.df-tab').forEach((b) => b.classList.toggle('active', b.dataset.floor === f));
-    deepBgm.setFloor(f);
+    syncMusic();
     if (f === 'invest') renderFarm();
     if (f === 'debt') renderDungeon();
   }
@@ -5863,13 +6288,12 @@ function payoffPlan(debts, budget, strategy) {
     overlay.hidden = false;
     document.body.classList.add('deep-open');
     showFloor(state.deepFloor || 'trading');
-    deepBgm.start();
   }
   function close() {
     if (sfx.click) sfx.click();
     overlay.hidden = true;
     document.body.classList.remove('deep-open');
-    deepBgm.stop();
+    syncMusic();
   }
   enterBtn.addEventListener('click', open);
   if (exitBtn) exitBtn.addEventListener('click', close);

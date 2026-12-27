@@ -62,6 +62,7 @@
   --pink: #ff6bc4;
 
   --shadow: #050510;
+  --hint: #8b8bc4;         /* placeholder text */
   --pixel: 4px;
 }
 
@@ -802,7 +803,7 @@ h1 {
   font-size: 10px;
   background: transparent;
   border: none;
-  color: #5b5b8f;
+  color: var(--hint);
   cursor: pointer;
   padding: 4px 6px;
 }
@@ -945,13 +946,13 @@ h1 {
 
 .toggle-btn.active[data-type="expense"] {
   background: var(--red);
-  color: #fff;
+  color: var(--shadow);
   box-shadow: inset 2px 2px 0 rgba(255, 255, 255, .3), inset -2px -2px 0 var(--red-dk);
 }
 
 .toggle-btn.active[data-type="income"] {
   background: var(--green);
-  color: #06250f;
+  color: var(--shadow);
   box-shadow: inset 2px 2px 0 rgba(255, 255, 255, .4), inset -2px -2px 0 var(--green-dk);
 }
 
@@ -1078,8 +1079,8 @@ h1 {
 /* net worth folds out from the Balance card (toggle lives in the card foot) */
 .nw-toggle { display: flex; align-items: center; gap: 7px; width: 100%; margin-top: auto; padding: 9px 0 0; border: none; border-top: 2px solid rgba(255,255,255,.12); background: none; cursor: pointer; font-family: inherit; }
 .nw-toggle .nw-tg-label { font-size: 7px; letter-spacing: 1px; color: var(--ink-dim); opacity: .85; white-space: nowrap; }
-.nw-toggle .nw-tg-total { flex: 1 1 auto; min-width: 0; text-align: right; font-size: 9px; color: #5fe6a8; overflow: hidden; text-overflow: ellipsis; }
-.nw-toggle .nw-tg-total.neg { color: #ff6f8c; }
+.nw-toggle .nw-tg-total { flex: 1 1 auto; min-width: 0; text-align: right; font-size: 9px; color: var(--green); overflow: hidden; text-overflow: ellipsis; }
+.nw-toggle .nw-tg-total.neg { color: var(--red); }
 .nw-toggle .nw-tg-chevron { font-size: 10px; color: var(--ink-dim); transition: transform .3s; flex: 0 0 auto; }
 .nw-toggle.open .nw-tg-chevron { transform: rotate(180deg); }
 
@@ -1143,7 +1144,7 @@ select {
 }
 
 input::placeholder {
-  color: #5b5b8f;
+  color: var(--hint);
 }
 
 input:focus,
@@ -1394,6 +1395,44 @@ select {
 .audio-toggles .mute-btn {
   margin-top: 0;
 }
+.vol-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin-top: 6px;
+  font-size: 8px;
+  color: var(--ink-dim);
+}
+.vol-row input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  min-width: 0;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  background: linear-gradient(var(--panel-lt), var(--panel-lt)) center / 100% 8px no-repeat;
+  cursor: pointer;
+}
+.vol-row input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 28px;
+  background: var(--ink);
+  border: 4px solid var(--shadow);
+}
+.vol-row input::-moz-range-thumb {
+  width: 8px;
+  height: 20px;
+  background: var(--ink);
+  border: 4px solid var(--shadow);
+  border-radius: 0;
+}
+.vol-row input:focus-visible { outline: 2px solid var(--ink); }
 
 /* =========================== QUEST LOG =========================== */
 .log-head {
@@ -1563,7 +1602,7 @@ select {
   font-size: 10px;
   background: transparent;
   border: none;
-  color: #5b5b8f;
+  color: var(--hint);
   cursor: pointer;
   padding: 4px 6px;
   flex-shrink: 0;
@@ -1666,9 +1705,12 @@ select {
   background: var(--red);
 }
 
+.foot-link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; font-size: 8px; letter-spacing: 1px; color: var(--ink-dim); }
+.foot-link:hover, .foot-link:focus-visible { color: var(--ink); }
+
 .copyright {
   font-size: 7px;
-  color: #4a4a7a;
+  color: var(--ink-dim);
   letter-spacing: 1px;
 }
 
@@ -2469,55 +2511,31 @@ select {
 
 .theme-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(86px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
   gap: 8px;
 }
-
 .theme-btn {
+  position: relative;
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+  padding: 4px 4px 8px;
   font-family: inherit;
   font-size: 7px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 8px 7px;
+  line-height: 1.5;
+  text-align: center;
   color: var(--ink);
   background: var(--bg-2);
   border: 3px solid var(--shadow);
+  cursor: pointer;
 }
-
-.theme-btn .sw {
-  width: 16px;
-  height: 16px;
-  flex-shrink: 0;
-  border: 2px solid var(--shadow);
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-}
-
-.theme-btn .sw i {
-  display: block;
-}
-
-.theme-btn.active {
-  border-color: var(--ink);
-}
-
-.theme-btn.locked {
-  cursor: not-allowed;
-  color: var(--ink-dim);
-  opacity: .7;
-}
-
-.theme-btn .lock {
-  margin-left: auto;
-  font-size: 6px;
-  color: var(--ink-dim);
-}
-
-.theme-btn.active .lock {
-  color: var(--ink);
-}
+.theme-btn img { display: block; width: 100%; height: 64px; object-fit: cover; image-rendering: pixelated; }
+.theme-btn .lock { color: var(--ink-dim); }
+.theme-btn.active { border-color: var(--ink); }
+.theme-btn.active .lock { color: var(--ink); }
+.theme-btn.locked img { opacity: .7; }
+.theme-btn.locked .theme-name { color: var(--ink-dim); }
+.theme-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 
 /* =========================== COIN RAIN =========================== */
 .coin-rain {
@@ -2556,142 +2574,151 @@ body.rainbow {
 }
 
 /* =========================== THEME PALETTES =========================== */
-body[data-theme="gameboy"] {
-  --bg: #0f380f;
-  --bg-2: #0b2a0b;
-  --panel: #1e4d1e;
-  --panel-lt: #306230;
-  --ink: #d7f78a;
-  --ink-dim: #a7c83a;
-  --gold: #a4c714;
-  --gold-dk: #557a0a;
-  --green: #a4c714;
-  --green-dk: #557a0a;
-  --red: #e0b020;
-  --red-dk: #9a7400;
-  --blue: #8bac0f;
-  --purple: #6d8a0c;
-  --pink: #c8e060;
-  --shadow: #04140a;
+/* HANDHELD — a four-shade green LCD; amber is the only warning colour */
+[data-theme="gameboy"] {
+  --bg: #0f2e10;
+  --bg-2: #0d290e;
+  --panel: #1b451c;
+  --panel-lt: #2f6230;
+  --ink: #e0f5a0;
+  --ink-dim: #a9c95a;
+  --gold: #c3e02e;
+  --gold-dk: #6d8a12;
+  --green: #a4d23a;
+  --green-dk: #55801a;
+  --red: #f0b93a;
+  --red-dk: #8a6206;
+  --blue: #9ccc50;
+  --purple: #9cbe44;
+  --pink: #d3e878;
+  --shadow: #061a08;
+  --hint: #96b654;
 }
 
-body[data-theme="snes"] {
-  --bg: #211a3a;
-  --bg-2: #2d2350;
-  --panel: #3a2e69;
-  --panel-lt: #4a3d85;
-  --ink: #efeaff;
-  --ink-dim: #b3a6e0;
-  --gold: #b6a6ff;
-  --gold-dk: #6f5fc0;
-  --green: #7be0a4;
-  --green-dk: #2f8a5a;
-  --red: #ff7a9c;
-  --red-dk: #b03a58;
-  --blue: #79b8ff;
-  --purple: #c08bff;
+/* 16-BIT — violet crystal, silver trim, gold kept for money */
+[data-theme="snes"] {
+  --bg: #120d24;
+  --bg-2: #1f1840;
+  --panel: #2c2358;
+  --panel-lt: #463a80;
+  --ink: #f3efff;
+  --ink-dim: #b8acdf;
+  --gold: #ffd77a;
+  --gold-dk: #a87c22;
+  --green: #74e0b0;
+  --green-dk: #23805a;
+  --red: #ff8fae;
+  --red-dk: #a83a5c;
+  --blue: #8cc4ff;
+  --purple: #c4a0ff;
   --pink: #ff9ed6;
-  --shadow: #120d24;
+  --shadow: #0b0718;
+  --hint: #9d91ca;
 }
 
-body[data-theme="arcade"] {
-  --bg: #05050a;
-  --bg-2: #0e0e1a;
-  --panel: #14142a;
-  --panel-lt: #22224a;
-  --ink: #eafcff;
-  --ink-dim: #7aa0b0;
+/* ARCADE — black cabinet, neon only on what matters */
+[data-theme="arcade"] {
+  --bg: #05050c;
+  --bg-2: #0b0c1b;
+  --panel: #11132a;
+  --panel-lt: #262a55;
+  --ink: #eefbff;
+  --ink-dim: #8fa9c9;
   --gold: #ffe14d;
-  --gold-dk: #b89a00;
-  --green: #39ff14;
-  --green-dk: #1f9a0c;
-  --red: #ff2f6d;
-  --red-dk: #b01044;
+  --gold-dk: #a88600;
+  --green: #4dff8a;
+  --green-dk: #0f8a48;
+  --red: #ff5c8f;
+  --red-dk: #a81048;
   --blue: #2ff0ff;
-  --purple: #c54dff;
-  --pink: #ff2fd0;
-  --shadow: #000006;
+  --purple: #c98aff;
+  --pink: #ff5cd6;
+  --shadow: #000004;
+  --hint: #7288a8;
 }
 
-/* FANTASY — sky blue, brick, and coin gold.
-   Panel darkened to a deep brick-brown so stat values stay WCAG-AA
-   readable (the old orange panel dropped red/green text near 1:1). */
-body[data-theme="mario"] {
-  --bg: #5c94fc;
-  --bg-2: #4377d6;
-  --panel: #5e2300;
-  --panel-lt: #7a2e00;
-  --ink: #fff8e8;
-  --ink-dim: #ffdca8;
-  --gold: #fbd000;
-  --gold-dk: #c89400;
-  --green: #5fd86a;
-  --green-dk: #2a7d2e;
-  --red: #ff7a5a;
-  --red-dk: #a81818;
-  --blue: #4fa9ff;
-  --purple: #b06bff;
-  --pink: #ff8ec4;
-  --shadow: #5a2600;
+/* FANTASY — a desert kingdom at sunset: wine walls, sandstone, turquoise tile */
+[data-theme="mario"] {
+  --bg: #1c1030;
+  --bg-2: #32141f;
+  --panel: #4a1f2b;
+  --panel-lt: #743642;
+  --ink: #fff3e0;
+  --ink-dim: #e8bb9c;
+  --gold: #ffcf5c;
+  --gold-dk: #b07a1c;
+  --green: #7be0a0;
+  --green-dk: #23785a;
+  --red: #ff9a86;
+  --red-dk: #b03a34;
+  --blue: #62d6ca;
+  --purple: #d9a0e8;
+  --pink: #ffa8b8;
+  --shadow: #1a0812;
+  --hint: #c0907c;
 }
 
-/* Undersea — deep abyssal navy, bioluminescent teal, coral accents */
-body[data-theme="undersea"] {
-  --bg: #04222e;
-  --bg-2: #073445;
-  --panel: #0c4a5e;
-  --panel-lt: #126a82;
-  --ink: #d6f7ff;
-  --ink-dim: #8fc4d6;
-  --gold: #ffd23f;
-  --gold-dk: #c8901a;
-  --green: #45d98a;
-  --green-dk: #1c7a48;
-  --red: #ffa0a0;
-  --red-dk: #c03b3b;
-  --blue: #2fd0c0;
-  --purple: #b06bff;
-  --pink: #ff6bc4;
-  --shadow: #02141c;
+/* UNDERSEA — deep water, sunlit teal, coral accents */
+[data-theme="undersea"] {
+  --bg: #04202f;
+  --bg-2: #063143;
+  --panel: #0a4256;
+  --panel-lt: #16687e;
+  --ink: #e2faff;
+  --ink-dim: #98cbd9;
+  --gold: #ffd75e;
+  --gold-dk: #b88416;
+  --green: #5fe3a0;
+  --green-dk: #187a50;
+  --red: #ffa3a0;
+  --red-dk: #b8403f;
+  --blue: #4fe0d2;
+  --purple: #c3a0ff;
+  --pink: #ff8fcb;
+  --shadow: #02121a;
+  --hint: #84b5c5;
 }
 
-body[data-theme="midas"] {
-  --bg: #120d02;
-  --bg-2: #1e1606;
-  --panel: #2a2008;
-  --panel-lt: #3d300d;
-  --ink: #ffe9a8;
-  --ink-dim: #b89a4a;
-  --gold: #ffd23f;
-  --gold-dk: #b8860b;
-  --green: #d4af37;
-  --green-dk: #8a6d10;
-  --red: #e07b39;
+/* MIDAS — engraved gold on black stone */
+[data-theme="midas"] {
+  --bg: #0a0712;
+  --bg-2: #181206;
+  --panel: #241b08;
+  --panel-lt: #4a3a12;
+  --ink: #fff0c2;
+  --ink-dim: #cdb06a;
+  --gold: #ffd54a;
+  --gold-dk: #a87c14;
+  --green: #d8d060;
+  --green-dk: #7a7414;
+  --red: #f09a62;
   --red-dk: #9a4e16;
-  --blue: #e8c45a;
-  --purple: #caa83e;
-  --pink: #ffe08a;
-  --shadow: #0a0700;
+  --blue: #f0cf78;
+  --purple: #d9b860;
+  --pink: #ffe59a;
+  --shadow: #060402;
+  --hint: #a88f52;
 }
 
 /* =========================== SKIN FRAMES ===========================
-   Every unlockable skin has its own pixel border (9-slice). CLASSIC keeps the
-   plain bevel. The frame is painted over the padding, so layout never shifts. */
+   Every skin has its own pixel border (9-slice). The frame is painted over the padding, so layout never shifts. */
 /* FRAMES:START — generated by tools/build-frames.cjs, edit the drawings there */
 :root {
-  --fr-gameboy: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 12 12' shape-rendering='crispEdges'><path fill='%2304140a' d='M1 0h10v1h-10zM0 1h1v1h-1zM11 1h1v1h-1zM0 2h1v1h-1zM11 2h1v1h-1zM0 3h1v1h-1zM11 3h1v1h-1zM0 4h1v1h-1zM11 4h1v1h-1zM0 5h1v1h-1zM11 5h1v1h-1zM0 6h1v1h-1zM11 6h1v1h-1zM0 7h1v1h-1zM11 7h1v1h-1zM0 8h1v1h-1zM11 8h1v1h-1zM0 9h1v1h-1zM11 9h1v1h-1zM0 10h1v1h-1zM11 10h1v1h-1zM1 11h10v1h-10z'/><path fill='%237d9a10' d='M1 1h10v1h-10zM1 2h10v1h-10zM1 3h2v1h-2zM9 3h2v1h-2zM1 4h2v1h-2zM9 4h2v1h-2zM1 5h2v1h-2zM9 5h2v1h-2zM1 6h2v1h-2zM9 6h2v1h-2zM1 7h2v1h-2zM9 7h2v1h-2zM1 8h2v1h-2zM9 8h2v1h-2zM1 9h10v1h-10zM1 10h10v1h-10z'/><path fill='%230b2a0b' d='M3 3h6v1h-6zM3 4h1v1h-1zM8 4h1v1h-1zM3 5h1v1h-1zM8 5h1v1h-1zM3 6h1v1h-1zM8 6h1v1h-1zM3 7h1v1h-1zM8 7h1v1h-1zM3 8h6v1h-6z'/></svg>");
-  --fr-snes: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 12 12' shape-rendering='crispEdges'><path fill='%23120d24' d='M2 0h8v1h-8zM1 1h1v1h-1zM10 1h1v1h-1zM0 2h1v1h-1zM11 2h1v1h-1zM0 3h1v1h-1zM11 3h1v1h-1zM0 4h1v1h-1zM11 4h1v1h-1zM0 5h1v1h-1zM11 5h1v1h-1zM0 6h1v1h-1zM11 6h1v1h-1zM0 7h1v1h-1zM11 7h1v1h-1zM0 8h1v1h-1zM11 8h1v1h-1zM0 9h1v1h-1zM11 9h1v1h-1zM1 10h1v1h-1zM10 10h1v1h-1zM2 11h8v1h-8z'/><path fill='%23b3a6e0' d='M2 1h8v1h-8zM1 2h2v1h-2zM9 2h2v1h-2zM1 3h1v1h-1zM10 3h1v1h-1zM1 4h1v1h-1zM10 4h1v1h-1zM1 5h1v1h-1zM10 5h1v1h-1zM1 6h1v1h-1zM10 6h1v1h-1zM1 7h1v1h-1zM10 7h1v1h-1zM1 8h1v1h-1zM10 8h1v1h-1zM1 9h2v1h-2zM9 9h2v1h-2zM2 10h8v1h-8z'/><path fill='%236f5fc0' d='M3 2h6v1h-6zM2 3h1v1h-1zM9 3h1v1h-1zM2 4h1v1h-1zM9 4h1v1h-1zM2 5h1v1h-1zM9 5h1v1h-1zM2 6h1v1h-1zM9 6h1v1h-1zM2 7h1v1h-1zM9 7h1v1h-1zM2 8h1v1h-1zM9 8h1v1h-1zM3 9h6v1h-6z'/></svg>");
-  --fr-arcade: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 20 20' shape-rendering='crispEdges'><path fill='%23000006' d='M0 0h20v1h-20zM0 1h1v1h-1zM19 1h1v1h-1zM0 2h1v1h-1zM19 2h1v1h-1zM0 3h1v1h-1zM19 3h1v1h-1zM0 4h1v1h-1zM19 4h1v1h-1zM0 5h1v1h-1zM19 5h1v1h-1zM0 6h1v1h-1zM19 6h1v1h-1zM0 7h1v1h-1zM19 7h1v1h-1zM0 8h1v1h-1zM19 8h1v1h-1zM0 9h1v1h-1zM19 9h1v1h-1zM0 10h1v1h-1zM19 10h1v1h-1zM0 11h1v1h-1zM19 11h1v1h-1zM0 12h1v1h-1zM19 12h1v1h-1zM0 13h1v1h-1zM19 13h1v1h-1zM0 14h1v1h-1zM19 14h1v1h-1zM0 15h1v1h-1zM19 15h1v1h-1zM0 16h1v1h-1zM19 16h1v1h-1zM0 17h1v1h-1zM19 17h1v1h-1zM0 18h1v1h-1zM19 18h1v1h-1zM0 19h20v1h-20z'/><path fill='%232ff0ff' d='M1 1h7v1h-7zM1 2h7v1h-7zM1 3h2v1h-2zM1 4h2v1h-2zM1 5h2v1h-2zM1 6h2v1h-2zM1 7h2v1h-2zM17 12h2v1h-2zM17 13h2v1h-2zM17 14h2v1h-2zM17 15h2v1h-2zM17 16h2v1h-2zM12 17h7v1h-7zM12 18h7v1h-7z'/><path fill='%2334346e' d='M8 1h4v1h-4zM1 8h1v1h-1zM18 8h1v1h-1zM1 9h1v1h-1zM18 9h1v1h-1zM1 10h1v1h-1zM18 10h1v1h-1zM1 11h1v1h-1zM18 11h1v1h-1zM8 18h4v1h-4z'/><path fill='%23ff2fd0' d='M12 1h7v1h-7zM12 2h7v1h-7zM17 3h2v1h-2zM17 4h2v1h-2zM17 5h2v1h-2zM17 6h2v1h-2zM17 7h2v1h-2zM1 12h2v1h-2zM1 13h2v1h-2zM1 14h2v1h-2zM1 15h2v1h-2zM1 16h2v1h-2zM1 17h7v1h-7zM1 18h7v1h-7z'/></svg>");
-  --fr-mario: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 16 16' shape-rendering='crispEdges'><path fill='%232e1000' d='M0 0h16v1h-16zM0 1h1v1h-1zM3 1h1v1h-1zM11 1h2v1h-2zM15 1h1v1h-1zM0 2h1v1h-1zM3 2h1v1h-1zM7 2h1v1h-1zM12 2h1v1h-1zM15 2h1v1h-1zM0 3h16v1h-16zM0 4h1v1h-1zM3 4h1v1h-1zM12 4h1v1h-1zM15 4h1v1h-1zM0 5h1v1h-1zM3 5h1v1h-1zM12 5h1v1h-1zM15 5h1v1h-1zM0 6h1v1h-1zM3 6h1v1h-1zM12 6h1v1h-1zM15 6h1v1h-1zM0 7h1v1h-1zM2 7h2v1h-2zM12 7h2v1h-2zM15 7h1v1h-1zM0 8h1v1h-1zM3 8h1v1h-1zM12 8h1v1h-1zM15 8h1v1h-1zM0 9h1v1h-1zM3 9h1v1h-1zM12 9h1v1h-1zM15 9h1v1h-1zM0 10h1v1h-1zM3 10h1v1h-1zM12 10h1v1h-1zM15 10h1v1h-1zM0 11h2v1h-2zM3 11h1v1h-1zM12 11h1v1h-1zM14 11h2v1h-2zM0 12h16v1h-16zM0 13h1v1h-1zM3 13h1v1h-1zM7 13h1v1h-1zM12 13h1v1h-1zM15 13h1v1h-1zM0 14h1v1h-1zM3 14h1v1h-1zM11 14h2v1h-2zM15 14h1v1h-1zM0 15h16v1h-16z'/><path fill='%23c89400' d='M1 1h2v1h-2zM13 1h2v1h-2zM1 2h2v1h-2zM13 2h2v1h-2zM1 13h2v1h-2zM13 13h2v1h-2zM1 14h2v1h-2zM13 14h2v1h-2z'/><path fill='%23c86a2c' d='M4 1h7v1h-7zM1 4h1v1h-1zM14 4h1v1h-1zM1 5h1v1h-1zM14 5h1v1h-1zM1 6h1v1h-1zM14 6h1v1h-1zM1 7h1v1h-1zM14 7h1v1h-1zM1 8h1v1h-1zM14 8h1v1h-1zM1 9h1v1h-1zM14 9h1v1h-1zM1 10h1v1h-1zM14 10h1v1h-1zM4 14h7v1h-7z'/><path fill='%23a04a18' d='M4 2h3v1h-3zM8 2h4v1h-4zM2 4h1v1h-1zM13 4h1v1h-1zM2 5h1v1h-1zM13 5h1v1h-1zM2 6h1v1h-1zM13 6h1v1h-1zM2 8h1v1h-1zM13 8h1v1h-1zM2 9h1v1h-1zM13 9h1v1h-1zM2 10h1v1h-1zM13 10h1v1h-1zM2 11h1v1h-1zM13 11h1v1h-1zM4 13h3v1h-3zM8 13h4v1h-4z'/></svg>");
-  --fr-undersea: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='56' height='56' viewBox='0 0 28 28' shape-rendering='crispEdges'><path fill='%2302141c' d='M2 0h24v1h-24zM1 1h1v1h-1zM26 1h1v1h-1zM0 2h1v1h-1zM27 2h1v1h-1zM0 3h1v1h-1zM27 3h1v1h-1zM0 4h1v1h-1zM27 4h1v1h-1zM0 5h1v1h-1zM27 5h1v1h-1zM0 6h1v1h-1zM27 6h1v1h-1zM0 7h1v1h-1zM27 7h1v1h-1zM0 8h1v1h-1zM27 8h1v1h-1zM0 9h1v1h-1zM27 9h1v1h-1zM0 10h1v1h-1zM27 10h1v1h-1zM0 11h1v1h-1zM27 11h1v1h-1zM0 12h1v1h-1zM27 12h1v1h-1zM0 13h1v1h-1zM27 13h1v1h-1zM0 14h1v1h-1zM27 14h1v1h-1zM0 15h1v1h-1zM27 15h1v1h-1zM0 16h1v1h-1zM27 16h1v1h-1zM0 17h1v1h-1zM27 17h1v1h-1zM0 18h1v1h-1zM27 18h1v1h-1zM0 19h1v1h-1zM27 19h1v1h-1zM0 20h1v1h-1zM27 20h1v1h-1zM0 21h1v1h-1zM27 21h1v1h-1zM0 22h1v1h-1zM27 22h1v1h-1zM0 23h1v1h-1zM27 23h1v1h-1zM0 24h1v1h-1zM27 24h1v1h-1zM0 25h1v1h-1zM27 25h1v1h-1zM1 26h1v1h-1zM26 26h1v1h-1zM2 27h24v1h-24z'/><path fill='%232ba89c' d='M2 1h24v1h-24zM1 2h2v1h-2zM25 2h2v1h-2zM1 3h1v1h-1zM26 3h1v1h-1zM1 4h1v1h-1zM26 4h1v1h-1zM1 5h1v1h-1zM26 5h1v1h-1zM1 6h1v1h-1zM26 6h1v1h-1zM1 7h1v1h-1zM26 7h1v1h-1zM1 8h1v1h-1zM26 8h1v1h-1zM1 9h1v1h-1zM26 9h1v1h-1zM1 10h1v1h-1zM26 10h1v1h-1zM1 11h1v1h-1zM26 11h1v1h-1zM1 12h1v1h-1zM26 12h1v1h-1zM1 13h1v1h-1zM26 13h1v1h-1zM1 14h1v1h-1zM26 14h1v1h-1zM1 15h1v1h-1zM26 15h1v1h-1zM1 16h1v1h-1zM26 16h1v1h-1zM1 17h1v1h-1zM26 17h1v1h-1zM1 18h1v1h-1zM26 18h1v1h-1zM26 19h1v1h-1zM26 20h1v1h-1zM26 21h1v1h-1zM1 22h1v1h-1zM1 23h1v1h-1zM1 24h1v1h-1zM1 25h2v1h-2zM26 25h1v1h-1zM8 26h14v1h-14z'/><path fill='%23126a82' d='M3 2h22v1h-22zM2 3h1v1h-1zM25 3h1v1h-1zM2 4h1v1h-1zM25 4h1v1h-1zM2 5h1v1h-1zM25 5h1v1h-1zM2 6h1v1h-1zM25 6h1v1h-1zM2 7h1v1h-1zM25 7h1v1h-1zM2 8h1v1h-1zM25 8h1v1h-1zM2 9h1v1h-1zM25 9h1v1h-1zM2 10h1v1h-1zM25 10h1v1h-1zM2 11h1v1h-1zM25 11h1v1h-1zM2 12h1v1h-1zM25 12h1v1h-1zM2 13h1v1h-1zM25 13h1v1h-1zM2 14h1v1h-1zM25 14h1v1h-1zM2 15h1v1h-1zM25 15h1v1h-1zM2 16h1v1h-1zM25 16h1v1h-1zM25 17h1v1h-1zM25 18h1v1h-1zM25 19h1v1h-1zM25 20h1v1h-1zM25 21h1v1h-1zM2 23h1v1h-1zM2 24h1v1h-1zM8 25h15v1h-15z'/><path fill='%23ff6bc4' d='M2 17h2v1h-2zM2 18h1v1h-1zM1 19h2v1h-2zM5 19h2v1h-2zM1 20h1v1h-1zM5 20h1v1h-1zM1 21h5v1h-5zM2 22h2v1h-2zM3 23h2v1h-2zM3 24h2v1h-2zM6 24h1v1h-1zM3 25h2v1h-2zM2 26h4v1h-4z'/><path fill='%23c23f8f' d='M3 18h1v1h-1zM3 19h1v1h-1zM2 20h2v1h-2zM6 20h1v1h-1zM6 21h1v1h-1zM4 22h2v1h-2zM5 23h1v1h-1zM5 24h1v1h-1zM5 25h1v1h-1z'/><path fill='%23ff9f5a' d='M22 21h2v1h-2zM8 22h2v1h-2zM22 22h1v1h-1zM25 22h2v1h-2zM8 23h1v1h-1zM22 23h2v1h-2zM25 23h1v1h-1zM7 24h3v1h-3zM22 24h5v1h-5zM6 25h2v1h-2zM23 25h3v1h-3zM6 26h2v1h-2zM22 26h4v1h-4z'/><path fill='%23ffd0a8' d='M23 22h1v1h-1zM9 23h1v1h-1zM26 23h1v1h-1z'/></svg>");
-  --fr-midas: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 24 24' shape-rendering='crispEdges'><path fill='%230a0700' d='M0 0h24v1h-24zM0 1h1v1h-1zM23 1h1v1h-1zM0 2h1v1h-1zM23 2h1v1h-1zM0 3h1v1h-1zM23 3h1v1h-1zM0 4h1v1h-1zM23 4h1v1h-1zM0 5h1v1h-1zM23 5h1v1h-1zM0 6h1v1h-1zM23 6h1v1h-1zM0 7h1v1h-1zM23 7h1v1h-1zM0 8h1v1h-1zM23 8h1v1h-1zM0 9h1v1h-1zM23 9h1v1h-1zM0 10h1v1h-1zM23 10h1v1h-1zM0 11h1v1h-1zM23 11h1v1h-1zM0 12h1v1h-1zM23 12h1v1h-1zM0 13h1v1h-1zM23 13h1v1h-1zM0 14h1v1h-1zM23 14h1v1h-1zM0 15h1v1h-1zM23 15h1v1h-1zM0 16h1v1h-1zM23 16h1v1h-1zM0 17h1v1h-1zM23 17h1v1h-1zM0 18h1v1h-1zM23 18h1v1h-1zM0 19h1v1h-1zM23 19h1v1h-1zM0 20h1v1h-1zM23 20h1v1h-1zM0 21h1v1h-1zM23 21h1v1h-1zM0 22h1v1h-1zM23 22h1v1h-1zM0 23h24v1h-24z'/><path fill='%23e8c45a' d='M1 1h21v1h-21zM1 2h1v1h-1zM1 3h1v1h-1zM3 3h3v1h-3zM18 3h3v1h-3zM1 4h1v1h-1zM3 4h1v1h-1zM17 4h1v1h-1zM1 5h1v1h-1zM3 5h1v1h-1zM17 5h1v1h-1zM1 6h1v1h-1zM1 7h1v1h-1zM20 7h1v1h-1zM1 8h1v1h-1zM20 8h1v1h-1zM1 9h1v1h-1zM20 9h1v1h-1zM1 10h1v1h-1zM20 10h1v1h-1zM1 11h1v1h-1zM20 11h1v1h-1zM1 12h1v1h-1zM20 12h1v1h-1zM1 13h1v1h-1zM20 13h1v1h-1zM1 14h1v1h-1zM20 14h1v1h-1zM1 15h1v1h-1zM20 15h1v1h-1zM1 16h1v1h-1zM20 16h1v1h-1zM1 17h1v1h-1zM3 17h3v1h-3zM18 17h3v1h-3zM1 18h1v1h-1zM3 18h1v1h-1zM17 18h1v1h-1zM1 19h1v1h-1zM3 19h1v1h-1zM17 19h1v1h-1zM1 20h1v1h-1zM6 20h12v1h-12zM1 21h1v1h-1z'/><path fill='%233d2c06' d='M22 1h1v1h-1zM11 2h1v1h-1zM22 2h1v1h-1zM6 3h12v1h-12zM22 3h1v1h-1zM6 4h1v1h-1zM20 4h1v1h-1zM22 4h1v1h-1zM6 5h1v1h-1zM20 5h1v1h-1zM22 5h1v1h-1zM3 6h3v1h-3zM18 6h3v1h-3zM22 6h1v1h-1zM3 7h1v1h-1zM22 7h1v1h-1zM3 8h1v1h-1zM22 8h1v1h-1zM3 9h1v1h-1zM22 9h1v1h-1zM3 10h1v1h-1zM22 10h1v1h-1zM2 11h2v1h-2zM21 11h2v1h-2zM3 12h1v1h-1zM22 12h1v1h-1zM3 13h1v1h-1zM22 13h1v1h-1zM3 14h1v1h-1zM22 14h1v1h-1zM3 15h1v1h-1zM22 15h1v1h-1zM3 16h1v1h-1zM22 16h1v1h-1zM22 17h1v1h-1zM6 18h1v1h-1zM20 18h1v1h-1zM22 18h1v1h-1zM6 19h1v1h-1zM20 19h1v1h-1zM22 19h1v1h-1zM3 20h3v1h-3zM18 20h3v1h-3zM22 20h1v1h-1zM11 21h1v1h-1zM22 21h1v1h-1zM1 22h22v1h-22z'/><path fill='%238a6d10' d='M2 2h9v1h-9zM12 2h10v1h-10zM2 3h1v1h-1zM21 3h1v1h-1zM2 4h1v1h-1zM4 4h2v1h-2zM18 4h2v1h-2zM21 4h1v1h-1zM2 5h1v1h-1zM4 5h2v1h-2zM18 5h2v1h-2zM21 5h1v1h-1zM2 6h1v1h-1zM21 6h1v1h-1zM2 7h1v1h-1zM21 7h1v1h-1zM2 8h1v1h-1zM21 8h1v1h-1zM2 9h1v1h-1zM21 9h1v1h-1zM2 10h1v1h-1zM21 10h1v1h-1zM2 12h1v1h-1zM21 12h1v1h-1zM2 13h1v1h-1zM21 13h1v1h-1zM2 14h1v1h-1zM21 14h1v1h-1zM2 15h1v1h-1zM21 15h1v1h-1zM2 16h1v1h-1zM21 16h1v1h-1zM2 17h1v1h-1zM21 17h1v1h-1zM2 18h1v1h-1zM4 18h2v1h-2zM18 18h2v1h-2zM21 18h1v1h-1zM2 19h1v1h-1zM4 19h2v1h-2zM18 19h2v1h-2zM21 19h1v1h-1zM2 20h1v1h-1zM21 20h1v1h-1zM2 21h9v1h-9zM12 21h10v1h-10z'/></svg>");
+  --fr-default: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 12 12' shape-rendering='crispEdges'><path fill='%23050510' d='M1 0h10v1h-10zM0 1h1v1h-1zM11 1h1v1h-1zM0 2h1v1h-1zM11 2h1v1h-1zM0 3h1v1h-1zM11 3h1v1h-1zM0 4h1v1h-1zM11 4h1v1h-1zM0 5h1v1h-1zM11 5h1v1h-1zM0 6h1v1h-1zM11 6h1v1h-1zM0 7h1v1h-1zM11 7h1v1h-1zM0 8h1v1h-1zM11 8h1v1h-1zM0 9h1v1h-1zM11 9h1v1h-1zM0 10h1v1h-1zM11 10h1v1h-1zM1 11h10v1h-10z'/><path fill='%234a4a92' d='M1 1h9v1h-9zM1 2h1v1h-1zM1 3h1v1h-1zM1 4h1v1h-1zM1 5h1v1h-1zM1 6h1v1h-1zM1 7h1v1h-1zM1 8h1v1h-1zM1 9h1v1h-1z'/><path fill='%2315153a' d='M10 1h1v1h-1zM10 2h1v1h-1zM10 3h1v1h-1zM10 4h1v1h-1zM10 5h1v1h-1zM10 6h1v1h-1zM10 7h1v1h-1zM10 8h1v1h-1zM10 9h1v1h-1zM1 10h10v1h-10z'/><path fill='%232e2e63' d='M2 2h1v1h-1zM9 2h1v1h-1zM2 9h1v1h-1zM9 9h1v1h-1z'/></svg>");
+  --fr-gameboy: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 16 16' shape-rendering='crispEdges'><path fill='%23061a08' d='M1 0h14v1h-14zM0 1h1v1h-1zM15 1h1v1h-1zM0 2h1v1h-1zM2 2h2v1h-2zM12 2h2v1h-2zM15 2h1v1h-1zM0 3h1v1h-1zM2 3h1v1h-1zM13 3h1v1h-1zM15 3h1v1h-1zM0 4h1v1h-1zM15 4h1v1h-1zM0 5h1v1h-1zM15 5h1v1h-1zM0 6h1v1h-1zM15 6h1v1h-1zM0 7h1v1h-1zM15 7h1v1h-1zM0 8h1v1h-1zM15 8h1v1h-1zM0 9h1v1h-1zM15 9h1v1h-1zM0 10h1v1h-1zM15 10h1v1h-1zM0 11h1v1h-1zM15 11h1v1h-1zM0 12h1v1h-1zM2 12h1v1h-1zM13 12h1v1h-1zM15 12h1v1h-1zM0 13h1v1h-1zM2 13h2v1h-2zM12 13h2v1h-2zM15 13h1v1h-1zM0 14h1v1h-1zM15 14h1v1h-1zM1 15h14v1h-14z'/><path fill='%23c3e02e' d='M1 1h2v1h-2zM13 1h1v1h-1zM1 2h1v1h-1zM1 13h1v1h-1z'/><path fill='%2386a51a' d='M3 1h10v1h-10zM1 3h1v1h-1zM3 3h1v1h-1zM12 3h1v1h-1zM1 4h1v1h-1zM1 5h1v1h-1zM1 6h1v1h-1zM1 7h1v1h-1zM1 8h1v1h-1zM1 9h1v1h-1zM1 10h1v1h-1zM1 11h1v1h-1zM1 12h1v1h-1zM3 12h1v1h-1zM12 12h1v1h-1z'/><path fill='%234c7d2c' d='M14 1h1v1h-1zM4 2h8v1h-8zM14 2h1v1h-1zM14 3h1v1h-1zM2 4h1v1h-1zM13 4h2v1h-2zM2 5h1v1h-1zM13 5h2v1h-2zM2 6h1v1h-1zM13 6h2v1h-2zM2 7h1v1h-1zM13 7h2v1h-2zM2 8h1v1h-1zM13 8h2v1h-2zM2 9h1v1h-1zM13 9h2v1h-2zM2 10h1v1h-1zM13 10h2v1h-2zM2 11h1v1h-1zM13 11h2v1h-2zM14 12h1v1h-1zM4 13h8v1h-8zM14 13h1v1h-1zM1 14h14v1h-14z'/><path fill='%230d290e' d='M4 3h8v1h-8zM3 4h1v1h-1zM12 4h1v1h-1zM3 5h1v1h-1zM12 5h1v1h-1zM3 6h1v1h-1zM12 6h1v1h-1zM3 7h1v1h-1zM12 7h1v1h-1zM3 8h1v1h-1zM12 8h1v1h-1zM3 9h1v1h-1zM12 9h1v1h-1zM3 10h1v1h-1zM12 10h1v1h-1zM3 11h1v1h-1zM12 11h1v1h-1zM4 12h8v1h-8z'/></svg>");
+  --fr-snes: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 16 16' shape-rendering='crispEdges'><path fill='%230b0718' d='M2 0h12v1h-12zM1 1h1v1h-1zM14 1h1v1h-1zM0 2h1v1h-1zM15 2h1v1h-1zM0 3h1v1h-1zM15 3h1v1h-1zM0 4h1v1h-1zM15 4h1v1h-1zM0 5h1v1h-1zM15 5h1v1h-1zM0 6h1v1h-1zM15 6h1v1h-1zM0 7h1v1h-1zM15 7h1v1h-1zM0 8h1v1h-1zM15 8h1v1h-1zM0 9h1v1h-1zM15 9h1v1h-1zM0 10h1v1h-1zM15 10h1v1h-1zM0 11h1v1h-1zM15 11h1v1h-1zM0 12h1v1h-1zM15 12h1v1h-1zM0 13h1v1h-1zM15 13h1v1h-1zM1 14h1v1h-1zM14 14h1v1h-1zM2 15h12v1h-12z'/><path fill='%23e6dfff' d='M2 1h12v1h-12zM1 2h2v1h-2zM1 3h1v1h-1zM1 4h1v1h-1zM1 5h1v1h-1zM1 6h1v1h-1zM1 7h1v1h-1zM1 8h1v1h-1zM1 9h1v1h-1zM1 10h1v1h-1zM1 11h1v1h-1zM1 12h1v1h-1z'/><path fill='%238f7fd0' d='M3 2h10v1h-10zM2 3h1v1h-1zM13 3h1v1h-1zM2 4h1v1h-1zM13 4h1v1h-1zM2 5h1v1h-1zM13 5h1v1h-1zM2 6h1v1h-1zM13 6h1v1h-1zM2 7h1v1h-1zM13 7h1v1h-1zM2 8h1v1h-1zM13 8h1v1h-1zM2 9h1v1h-1zM13 9h1v1h-1zM2 10h1v1h-1zM13 10h1v1h-1zM2 11h1v1h-1zM13 11h1v1h-1zM2 12h1v1h-1zM13 12h1v1h-1zM3 13h10v1h-10z'/><path fill='%235b4c9c' d='M13 2h2v1h-2zM14 3h1v1h-1zM14 4h1v1h-1zM14 5h1v1h-1zM14 6h1v1h-1zM14 7h1v1h-1zM14 8h1v1h-1zM14 9h1v1h-1zM14 10h1v1h-1zM14 11h1v1h-1zM14 12h1v1h-1zM1 13h2v1h-2zM13 13h2v1h-2zM2 14h12v1h-12z'/><path fill='%237ff0e0' d='M3 3h1v1h-1zM12 3h1v1h-1zM3 12h1v1h-1zM12 12h1v1h-1z'/><path fill='%232b8f94' d='M4 3h1v1h-1zM11 3h1v1h-1zM3 4h1v1h-1zM12 4h1v1h-1zM3 11h1v1h-1zM12 11h1v1h-1zM4 12h1v1h-1zM11 12h1v1h-1z'/></svg>");
+  --fr-arcade: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 20 20' shape-rendering='crispEdges'><path fill='%23000006' d='M0 0h20v1h-20zM0 1h1v1h-1zM19 1h1v1h-1zM0 2h1v1h-1zM19 2h1v1h-1zM0 3h1v1h-1zM19 3h1v1h-1zM0 4h1v1h-1zM19 4h1v1h-1zM0 5h1v1h-1zM19 5h1v1h-1zM0 6h1v1h-1zM19 6h1v1h-1zM0 7h1v1h-1zM19 7h1v1h-1zM0 8h1v1h-1zM19 8h1v1h-1zM0 9h1v1h-1zM19 9h1v1h-1zM0 10h1v1h-1zM19 10h1v1h-1zM0 11h1v1h-1zM19 11h1v1h-1zM0 12h1v1h-1zM19 12h1v1h-1zM0 13h1v1h-1zM19 13h1v1h-1zM0 14h1v1h-1zM19 14h1v1h-1zM0 15h1v1h-1zM19 15h1v1h-1zM0 16h1v1h-1zM19 16h1v1h-1zM0 17h1v1h-1zM19 17h1v1h-1zM0 18h1v1h-1zM19 18h1v1h-1zM0 19h20v1h-20z'/><path fill='%232ff0ff' d='M1 1h7v1h-7zM1 2h7v1h-7zM1 3h2v1h-2zM1 4h2v1h-2zM1 5h2v1h-2zM1 6h2v1h-2zM1 7h2v1h-2zM17 12h2v1h-2zM17 13h2v1h-2zM17 14h2v1h-2zM17 15h2v1h-2zM17 16h2v1h-2zM12 17h7v1h-7zM12 18h7v1h-7z'/><path fill='%233a3f78' d='M8 1h4v1h-4zM1 8h1v1h-1zM18 8h1v1h-1zM1 9h1v1h-1zM18 9h1v1h-1zM1 10h1v1h-1zM18 10h1v1h-1zM1 11h1v1h-1zM18 11h1v1h-1zM8 18h4v1h-4z'/><path fill='%23ff2fd0' d='M12 1h7v1h-7zM12 2h7v1h-7zM17 3h2v1h-2zM17 4h2v1h-2zM17 5h2v1h-2zM17 6h2v1h-2zM17 7h2v1h-2zM1 12h2v1h-2zM1 13h2v1h-2zM1 14h2v1h-2zM1 15h2v1h-2zM1 16h2v1h-2zM1 17h7v1h-7zM1 18h7v1h-7z'/></svg>");
+  --fr-mario: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 20 20' shape-rendering='crispEdges'><path fill='%231a0812' d='M0 0h20v1h-20zM0 1h1v1h-1zM19 1h1v1h-1zM0 2h1v1h-1zM2 2h3v1h-3zM15 2h3v1h-3zM19 2h1v1h-1zM0 3h1v1h-1zM2 3h1v1h-1zM5 3h1v1h-1zM14 3h1v1h-1zM17 3h1v1h-1zM19 3h1v1h-1zM0 4h1v1h-1zM2 4h1v1h-1zM14 4h1v1h-1zM19 4h1v1h-1zM0 5h1v1h-1zM3 5h1v1h-1zM5 5h1v1h-1zM14 5h1v1h-1zM16 5h1v1h-1zM19 5h1v1h-1zM0 6h1v1h-1zM19 6h1v1h-1zM0 7h1v1h-1zM19 7h1v1h-1zM0 8h1v1h-1zM19 8h1v1h-1zM0 9h1v1h-1zM19 9h1v1h-1zM0 10h1v1h-1zM19 10h1v1h-1zM0 11h1v1h-1zM19 11h1v1h-1zM0 12h1v1h-1zM19 12h1v1h-1zM0 13h1v1h-1zM19 13h1v1h-1zM0 14h1v1h-1zM3 14h1v1h-1zM5 14h1v1h-1zM14 14h1v1h-1zM16 14h1v1h-1zM19 14h1v1h-1zM0 15h1v1h-1zM2 15h1v1h-1zM14 15h1v1h-1zM19 15h1v1h-1zM0 16h1v1h-1zM2 16h1v1h-1zM5 16h1v1h-1zM14 16h1v1h-1zM17 16h1v1h-1zM19 16h1v1h-1zM0 17h1v1h-1zM2 17h3v1h-3zM15 17h3v1h-3zM19 17h1v1h-1zM0 18h1v1h-1zM19 18h1v1h-1zM0 19h20v1h-20z'/><path fill='%23f0bf86' d='M1 1h17v1h-17zM1 2h1v1h-1zM1 3h1v1h-1zM1 4h1v1h-1zM1 5h1v1h-1zM1 6h1v1h-1zM16 6h1v1h-1zM1 7h1v1h-1zM16 7h1v1h-1zM1 8h1v1h-1zM16 8h1v1h-1zM1 9h1v1h-1zM16 9h1v1h-1zM1 10h1v1h-1zM16 10h1v1h-1zM1 11h1v1h-1zM16 11h1v1h-1zM1 12h1v1h-1zM16 12h1v1h-1zM1 13h1v1h-1zM16 13h1v1h-1zM1 14h1v1h-1zM1 15h1v1h-1zM1 16h1v1h-1zM6 16h8v1h-8zM1 17h1v1h-1z'/><path fill='%238a5238' d='M18 1h1v1h-1zM8 2h1v1h-1zM12 2h1v1h-1zM18 2h1v1h-1zM6 3h8v1h-8zM18 3h1v1h-1zM18 4h1v1h-1zM18 5h1v1h-1zM3 6h1v1h-1zM18 6h1v1h-1zM3 7h1v1h-1zM18 7h1v1h-1zM2 8h2v1h-2zM17 8h2v1h-2zM3 9h1v1h-1zM18 9h1v1h-1zM3 10h1v1h-1zM18 10h1v1h-1zM3 11h1v1h-1zM18 11h1v1h-1zM2 12h2v1h-2zM17 12h2v1h-2zM3 13h1v1h-1zM18 13h1v1h-1zM18 14h1v1h-1zM18 15h1v1h-1zM18 16h1v1h-1zM8 17h1v1h-1zM12 17h1v1h-1zM18 17h1v1h-1zM1 18h18v1h-18z'/><path fill='%23c98a56' d='M5 2h3v1h-3zM9 2h3v1h-3zM13 2h2v1h-2zM2 5h1v1h-1zM17 5h1v1h-1zM2 6h1v1h-1zM17 6h1v1h-1zM2 7h1v1h-1zM17 7h1v1h-1zM2 9h1v1h-1zM17 9h1v1h-1zM2 10h1v1h-1zM17 10h1v1h-1zM2 11h1v1h-1zM17 11h1v1h-1zM2 13h1v1h-1zM17 13h1v1h-1zM2 14h1v1h-1zM17 14h1v1h-1zM5 17h3v1h-3zM9 17h3v1h-3zM13 17h2v1h-2z'/><path fill='%23c8fff2' d='M3 3h1v1h-1zM15 3h1v1h-1zM3 15h1v1h-1zM15 15h1v1h-1z'/><path fill='%234fc4b8' d='M4 3h1v1h-1zM16 3h1v1h-1zM3 4h2v1h-2zM15 4h2v1h-2zM4 14h1v1h-1zM15 14h1v1h-1zM4 15h1v1h-1zM16 15h1v1h-1zM3 16h1v1h-1zM15 16h1v1h-1z'/><path fill='%231f6f70' d='M5 4h1v1h-1zM17 4h1v1h-1zM4 5h1v1h-1zM15 5h1v1h-1zM5 15h1v1h-1zM17 15h1v1h-1zM4 16h1v1h-1zM16 16h1v1h-1z'/></svg>");
+  --fr-undersea: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='56' height='56' viewBox='0 0 28 28' shape-rendering='crispEdges'><path fill='%2302141c' d='M2 0h24v1h-24zM1 1h1v1h-1zM26 1h1v1h-1zM0 2h1v1h-1zM27 2h1v1h-1zM0 3h1v1h-1zM27 3h1v1h-1zM0 4h1v1h-1zM27 4h1v1h-1zM0 5h1v1h-1zM27 5h1v1h-1zM0 6h1v1h-1zM27 6h1v1h-1zM0 7h1v1h-1zM27 7h1v1h-1zM0 8h1v1h-1zM27 8h1v1h-1zM0 9h1v1h-1zM27 9h1v1h-1zM0 10h1v1h-1zM27 10h1v1h-1zM0 11h1v1h-1zM27 11h1v1h-1zM0 12h1v1h-1zM27 12h1v1h-1zM0 13h1v1h-1zM27 13h1v1h-1zM0 14h1v1h-1zM27 14h1v1h-1zM0 15h1v1h-1zM27 15h1v1h-1zM0 16h1v1h-1zM27 16h1v1h-1zM0 17h1v1h-1zM27 17h1v1h-1zM0 18h1v1h-1zM27 18h1v1h-1zM0 19h1v1h-1zM27 19h1v1h-1zM0 20h1v1h-1zM27 20h1v1h-1zM0 21h1v1h-1zM27 21h1v1h-1zM0 22h1v1h-1zM27 22h1v1h-1zM0 23h1v1h-1zM27 23h1v1h-1zM0 24h1v1h-1zM27 24h1v1h-1zM0 25h1v1h-1zM27 25h1v1h-1zM1 26h1v1h-1zM26 26h1v1h-1zM2 27h24v1h-24z'/><path fill='%234fc9bd' d='M2 1h24v1h-24zM1 2h2v1h-2zM25 2h2v1h-2zM1 3h1v1h-1zM26 3h1v1h-1zM1 4h1v1h-1zM26 4h1v1h-1zM1 5h1v1h-1zM26 5h1v1h-1zM1 6h1v1h-1zM26 6h1v1h-1zM1 7h1v1h-1zM26 7h1v1h-1zM1 8h1v1h-1zM26 8h1v1h-1zM1 9h1v1h-1zM26 9h1v1h-1zM1 10h1v1h-1zM26 10h1v1h-1zM1 11h1v1h-1zM26 11h1v1h-1zM1 12h1v1h-1zM26 12h1v1h-1zM1 13h1v1h-1zM26 13h1v1h-1zM1 14h1v1h-1zM26 14h1v1h-1zM1 15h1v1h-1zM26 15h1v1h-1zM1 16h1v1h-1zM26 16h1v1h-1zM1 17h1v1h-1zM26 17h1v1h-1zM1 18h1v1h-1zM26 18h1v1h-1zM26 19h1v1h-1zM26 20h1v1h-1zM26 21h1v1h-1zM1 22h1v1h-1zM1 23h1v1h-1zM1 24h1v1h-1zM1 25h2v1h-2zM26 25h1v1h-1zM8 26h14v1h-14z'/><path fill='%2316687e' d='M3 2h22v1h-22zM2 3h1v1h-1zM25 3h1v1h-1zM2 4h1v1h-1zM25 4h1v1h-1zM2 5h1v1h-1zM25 5h1v1h-1zM2 6h1v1h-1zM25 6h1v1h-1zM2 7h1v1h-1zM25 7h1v1h-1zM2 8h1v1h-1zM25 8h1v1h-1zM2 9h1v1h-1zM25 9h1v1h-1zM2 10h1v1h-1zM25 10h1v1h-1zM2 11h1v1h-1zM25 11h1v1h-1zM2 12h1v1h-1zM25 12h1v1h-1zM2 13h1v1h-1zM25 13h1v1h-1zM2 14h1v1h-1zM25 14h1v1h-1zM2 15h1v1h-1zM25 15h1v1h-1zM2 16h1v1h-1zM25 16h1v1h-1zM25 17h1v1h-1zM25 18h1v1h-1zM25 19h1v1h-1zM25 20h1v1h-1zM25 21h1v1h-1zM2 23h1v1h-1zM2 24h1v1h-1zM8 25h15v1h-15z'/><path fill='%23ff6bc4' d='M2 17h2v1h-2zM2 18h1v1h-1zM1 19h2v1h-2zM5 19h2v1h-2zM1 20h1v1h-1zM5 20h1v1h-1zM1 21h5v1h-5zM2 22h2v1h-2zM3 23h2v1h-2zM3 24h2v1h-2zM6 24h1v1h-1zM3 25h2v1h-2zM2 26h4v1h-4z'/><path fill='%23c23f8f' d='M3 18h1v1h-1zM3 19h1v1h-1zM2 20h2v1h-2zM6 20h1v1h-1zM6 21h1v1h-1zM4 22h2v1h-2zM5 23h1v1h-1zM5 24h1v1h-1zM5 25h1v1h-1z'/><path fill='%23ff9f5a' d='M22 21h2v1h-2zM8 22h2v1h-2zM22 22h1v1h-1zM25 22h2v1h-2zM8 23h1v1h-1zM22 23h2v1h-2zM25 23h1v1h-1zM7 24h3v1h-3zM22 24h5v1h-5zM6 25h2v1h-2zM23 25h3v1h-3zM6 26h2v1h-2zM22 26h4v1h-4z'/><path fill='%23ffd0a8' d='M23 22h1v1h-1zM9 23h1v1h-1zM26 23h1v1h-1z'/></svg>");
+  --fr-midas: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 24 24' shape-rendering='crispEdges'><path fill='%230a0700' d='M0 0h24v1h-24zM0 1h1v1h-1zM23 1h1v1h-1zM0 2h1v1h-1zM23 2h1v1h-1zM0 3h1v1h-1zM23 3h1v1h-1zM0 4h1v1h-1zM23 4h1v1h-1zM0 5h1v1h-1zM23 5h1v1h-1zM0 6h1v1h-1zM23 6h1v1h-1zM0 7h1v1h-1zM23 7h1v1h-1zM0 8h1v1h-1zM23 8h1v1h-1zM0 9h1v1h-1zM23 9h1v1h-1zM0 10h1v1h-1zM23 10h1v1h-1zM0 11h1v1h-1zM23 11h1v1h-1zM0 12h1v1h-1zM23 12h1v1h-1zM0 13h1v1h-1zM23 13h1v1h-1zM0 14h1v1h-1zM23 14h1v1h-1zM0 15h1v1h-1zM23 15h1v1h-1zM0 16h1v1h-1zM23 16h1v1h-1zM0 17h1v1h-1zM23 17h1v1h-1zM0 18h1v1h-1zM23 18h1v1h-1zM0 19h1v1h-1zM23 19h1v1h-1zM0 20h1v1h-1zM23 20h1v1h-1zM0 21h1v1h-1zM23 21h1v1h-1zM0 22h1v1h-1zM23 22h1v1h-1zM0 23h24v1h-24z'/><path fill='%23ffe08a' d='M1 1h21v1h-21zM1 2h1v1h-1zM1 3h1v1h-1zM3 3h3v1h-3zM18 3h3v1h-3zM1 4h1v1h-1zM3 4h1v1h-1zM17 4h1v1h-1zM1 5h1v1h-1zM3 5h1v1h-1zM17 5h1v1h-1zM1 6h1v1h-1zM1 7h1v1h-1zM20 7h1v1h-1zM1 8h1v1h-1zM20 8h1v1h-1zM1 9h1v1h-1zM20 9h1v1h-1zM1 10h1v1h-1zM20 10h1v1h-1zM1 11h1v1h-1zM20 11h1v1h-1zM1 12h1v1h-1zM20 12h1v1h-1zM1 13h1v1h-1zM20 13h1v1h-1zM1 14h1v1h-1zM20 14h1v1h-1zM1 15h1v1h-1zM20 15h1v1h-1zM1 16h1v1h-1zM20 16h1v1h-1zM1 17h1v1h-1zM3 17h3v1h-3zM18 17h3v1h-3zM1 18h1v1h-1zM3 18h1v1h-1zM17 18h1v1h-1zM1 19h1v1h-1zM3 19h1v1h-1zM17 19h1v1h-1zM1 20h1v1h-1zM6 20h12v1h-12zM1 21h1v1h-1z'/><path fill='%234a3410' d='M22 1h1v1h-1zM11 2h1v1h-1zM22 2h1v1h-1zM6 3h12v1h-12zM22 3h1v1h-1zM6 4h1v1h-1zM20 4h1v1h-1zM22 4h1v1h-1zM6 5h1v1h-1zM20 5h1v1h-1zM22 5h1v1h-1zM3 6h3v1h-3zM18 6h3v1h-3zM22 6h1v1h-1zM3 7h1v1h-1zM22 7h1v1h-1zM3 8h1v1h-1zM22 8h1v1h-1zM3 9h1v1h-1zM22 9h1v1h-1zM3 10h1v1h-1zM22 10h1v1h-1zM2 11h2v1h-2zM21 11h2v1h-2zM3 12h1v1h-1zM22 12h1v1h-1zM3 13h1v1h-1zM22 13h1v1h-1zM3 14h1v1h-1zM22 14h1v1h-1zM3 15h1v1h-1zM22 15h1v1h-1zM3 16h1v1h-1zM22 16h1v1h-1zM22 17h1v1h-1zM6 18h1v1h-1zM20 18h1v1h-1zM22 18h1v1h-1zM6 19h1v1h-1zM20 19h1v1h-1zM22 19h1v1h-1zM3 20h3v1h-3zM18 20h3v1h-3zM22 20h1v1h-1zM11 21h1v1h-1zM22 21h1v1h-1zM1 22h22v1h-22z'/><path fill='%23a87c24' d='M2 2h9v1h-9zM12 2h10v1h-10zM2 3h1v1h-1zM21 3h1v1h-1zM2 4h1v1h-1zM4 4h2v1h-2zM18 4h2v1h-2zM21 4h1v1h-1zM2 5h1v1h-1zM4 5h2v1h-2zM18 5h2v1h-2zM21 5h1v1h-1zM2 6h1v1h-1zM21 6h1v1h-1zM2 7h1v1h-1zM21 7h1v1h-1zM2 8h1v1h-1zM21 8h1v1h-1zM2 9h1v1h-1zM21 9h1v1h-1zM2 10h1v1h-1zM21 10h1v1h-1zM2 12h1v1h-1zM21 12h1v1h-1zM2 13h1v1h-1zM21 13h1v1h-1zM2 14h1v1h-1zM21 14h1v1h-1zM2 15h1v1h-1zM21 15h1v1h-1zM2 16h1v1h-1zM21 16h1v1h-1zM2 17h1v1h-1zM21 17h1v1h-1zM2 18h1v1h-1zM4 18h2v1h-2zM18 18h2v1h-2zM21 18h1v1h-1zM2 19h1v1h-1zM4 19h2v1h-2zM18 19h2v1h-2zM21 19h1v1h-1zM2 20h1v1h-1zM21 20h1v1h-1zM2 21h9v1h-9zM12 21h10v1h-10z'/></svg>");
 }
-body[data-theme="gameboy"] { --frame: var(--fr-gameboy); --frame-n: 8; --frame-r: 4px; --frame-fit: stretch; }
-body[data-theme="snes"] { --frame: var(--fr-snes); --frame-n: 8; --frame-r: 7px; --frame-fit: stretch; }
+body[data-theme="default"] { --frame: var(--fr-default); --frame-n: 8; --frame-r: 4px; --frame-fit: stretch; }
+body[data-theme="gameboy"] { --frame: var(--fr-gameboy); --frame-n: 12; --frame-r: 4px; --frame-fit: stretch; }
+body[data-theme="snes"] { --frame: var(--fr-snes); --frame-n: 12; --frame-r: 7px; --frame-fit: stretch; }
 body[data-theme="arcade"] { --frame: var(--fr-arcade); --frame-n: 16; --frame-r: 0px; --frame-fit: stretch; }
-body[data-theme="mario"] { --frame: var(--fr-mario); --frame-n: 8; --frame-r: 0px; --frame-fit: round; }
+body[data-theme="mario"] { --frame: var(--fr-mario); --frame-n: 12; --frame-r: 0px; --frame-fit: repeat; }
 body[data-theme="undersea"] { --frame: var(--fr-undersea); --frame-n: 24; --frame-r: 7px; --frame-fit: stretch; }
-body[data-theme="midas"] { --frame: var(--fr-midas); --frame-n: 16; --frame-r: 0px; --frame-fit: round; }
+body[data-theme="midas"] { --frame: var(--fr-midas); --frame-n: 16; --frame-r: 0px; --frame-fit: repeat; }
 /* FRAMES:END */
 body[data-theme] .panel,
 body[data-theme] .hud,
@@ -2867,28 +2894,6 @@ body[data-theme] .palace-portal { padding: 6px; }   /* its banner runs edge to e
   .tx-del, .tx-edit { font-size: 12px; padding: 2px 5px; }
 
   /* skins: one compact inline row that fits without scrolling (swatches only) */
-  .theme-grid {
-    display: flex;
-    flex-wrap: nowrap;
-    gap: 6px;
-  }
-
-  .theme-btn {
-    flex: 1 1 0;
-    min-width: 0;
-    justify-content: center;
-    gap: 4px;
-    padding: 9px 4px;
-  }
-
-  .theme-name {
-    display: none;
-  }
-
-  .theme-btn .lock {
-    margin-left: 0;
-  }
-
   /* Options tools: two even rows of three —
      RECAP / BACKUP / RESTORE, then IMPORT / EXPORT / ERASE */
   .foot-actions {
@@ -2910,9 +2915,7 @@ body[data-theme] .palace-portal { padding: 6px; }   /* its banner runs edge to e
 }
 
 /* ============================================================
-   WORLD ZONES — biome ground behind the starfield. Each zone
-   paints a hard-edged pixel horizon at the bottom of the view;
-   THE COSMOS clears the ground so the starfield takes over.
+   WORLD ZONES — the picture behind everything, one per skin.
 ============================================================ */
 .zone-layer {
   position: fixed;
@@ -2920,63 +2923,11 @@ body[data-theme] .palace-portal { padding: 6px; }   /* its banner runs edge to e
   z-index: -2;            /* behind the starfield canvas (-1), above the html bg */
   pointer-events: none;
 }
-/* only cross-fade between zones AFTER first paint — otherwise the skyline/trees
-   animate in from their default position on load and appear to "fly" into place */
-html.zones-ready .zone-layer { transition: background .8s ease; }
-/* NEON CITY — the skyline is drawn by app.js (skyline) and grows with the savings goal */
-html[data-zone="city"] .zone-layer {
-  background: linear-gradient(180deg, rgba(79,169,255,.07), rgba(79,169,255,0));
-}
-.city-bg { display: none; position: absolute; left: 0; bottom: 0; image-rendering: pixelated; }
-html[data-zone="city"] .city-bg { display: block; }
+/* the pictures themselves are drawn by app.js (scene) */
+.scene-bg { position: absolute; left: 0; top: 0; image-rendering: pixelated; }
 /* the same city as a strip in the Savings Quest, in the active skin's colours */
 .city-strip { display: block; width: 100%; height: 60px; margin-top: 12px; background: var(--bg-2); image-rendering: pixelated; }
 .city-strip[hidden] { display: none; }
-/* GREEN MEADOW — bushes + little flowers dotting the grass */
-html[data-zone="meadow"] .zone-layer {
-  background:
-    url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 76 40' shape-rendering='crispEdges'><rect x='4' y='26' width='24' height='14' fill='%231f7a2e'/><rect x='8' y='20' width='16' height='8' fill='%23259138'/><rect x='12' y='16' width='8' height='5' fill='%23259138'/><rect x='30' y='34' width='2' height='6' fill='%23259138'/><rect x='33' y='31' width='2' height='9' fill='%23259138'/><rect x='41' y='26' width='2' height='12' fill='%23227a2e'/><rect x='38' y='20' width='8' height='6' fill='%23ff6bc4'/><rect x='41' y='22' width='2' height='2' fill='%23ffd23f'/><rect x='57' y='28' width='2' height='10' fill='%23227a2e'/><rect x='54' y='22' width='8' height='6' fill='%234fa9ff'/><rect x='57' y='24' width='2' height='2' fill='%23ffd23f'/></svg>") center 86% / auto 70px repeat-x,
-    linear-gradient(180deg, rgba(75,227,90,.06), rgba(75,227,90,0) 38%),
-    linear-gradient(0deg, #14531f 0 13%, #1f7a2e 13% 17%, transparent 17%);
-}
-/* KRAKEN DEEP — a looming kraken over a coral sea floor */
-html[data-zone="undersea"] .zone-layer {
-  background:
-    url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 90 86'><path d='M20 50 C10 60 18 70 8 80' stroke='%230f5a73' stroke-width='6' fill='none' stroke-linecap='round'/><path d='M34 56 C30 68 40 74 32 84' stroke='%230f5a73' stroke-width='7' fill='none' stroke-linecap='round'/><path d='M56 56 C60 68 50 74 58 84' stroke='%230f5a73' stroke-width='7' fill='none' stroke-linecap='round'/><path d='M70 50 C80 60 72 70 82 80' stroke='%230f5a73' stroke-width='6' fill='none' stroke-linecap='round'/><path d='M45 60 C45 72 45 76 45 86' stroke='%230f5a73' stroke-width='8' fill='none' stroke-linecap='round'/><ellipse cx='45' cy='34' rx='26' ry='24' fill='%2314708a'/><ellipse cx='45' cy='26' rx='20' ry='12' fill='%231d86a3'/><rect x='28' y='27' width='13' height='4' fill='%230c4a5e' transform='rotate(18 34 29)'/><rect x='49' y='27' width='13' height='4' fill='%230c4a5e' transform='rotate(-18 56 29)'/><circle cx='36' cy='34' r='5' fill='%23ffe06a'/><circle cx='36' cy='34' r='2' fill='%2310202a'/><circle cx='54' cy='34' r='5' fill='%23ffe06a'/><circle cx='54' cy='34' r='2' fill='%2310202a'/></svg>") center 66% / auto 190px no-repeat,
-    url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 72 48'><path d='M12 48 C8 38 16 34 12 24' stroke='%232fae6a' stroke-width='4' fill='none'/><path d='M19 48 C23 40 16 34 21 26' stroke='%2337c878' stroke-width='3' fill='none'/><rect x='34' y='34' width='16' height='4' fill='%23ff6bc4'/><rect x='40' y='34' width='4' height='14' fill='%23ff6bc4'/><rect x='34' y='38' width='4' height='10' fill='%23ff6bc4'/><rect x='46' y='36' width='4' height='12' fill='%23ff8ad4'/><rect x='58' y='40' width='4' height='8' fill='%23ff9f1c'/><rect x='62' y='36' width='4' height='12' fill='%23ffb347'/></svg>") center 86% / auto 80px repeat-x,
-    linear-gradient(180deg, rgba(47,160,200,.12), rgba(47,160,200,0) 55%),
-    linear-gradient(0deg, #073445 0 15%, #0c5168 15% 20%, transparent 20%);
-}
-/* CRYSTAL CAVE — glowing crystal spires */
-html[data-zone="cave"] .zone-layer {
-  background:
-    url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 68 48' shape-rendering='crispEdges'><rect x='11' y='16' width='4' height='5' fill='%23b06bff'/><rect x='9' y='21' width='8' height='7' fill='%23b06bff'/><rect x='7' y='28' width='12' height='20' fill='%23b06bff'/><rect x='12' y='21' width='2' height='25' fill='%23d6b3ff'/><rect x='40' y='28' width='3' height='4' fill='%232fd0c0'/><rect x='38' y='32' width='7' height='5' fill='%232fd0c0'/><rect x='36' y='37' width='11' height='11' fill='%232fd0c0'/><rect x='54' y='33' width='3' height='4' fill='%23ff6bc4'/><rect x='52' y='37' width='7' height='11' fill='%23ff6bc4'/></svg>") center 85% / auto 86px repeat-x,
-    radial-gradient(120% 60% at 50% 100%, rgba(80,200,210,.10), transparent 60%),
-    linear-gradient(180deg, rgba(120,90,200,.07), rgba(120,90,200,0) 40%),
-    linear-gradient(0deg, #1c1638 0 15%, #322657 15% 20%, transparent 20%);
-}
-/* GOLDEN DUNES — cheerful colored mushrooms */
-html[data-zone="desert"] .zone-layer {
-  background:
-    url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 76 44' shape-rendering='crispEdges'><rect x='14' y='28' width='8' height='14' fill='%23ffe8c0'/><rect x='8' y='18' width='20' height='10' fill='%23e52521'/><rect x='11' y='14' width='14' height='5' fill='%23e52521'/><rect x='12' y='19' width='4' height='4' fill='%23ffffff'/><rect x='20' y='20' width='3' height='3' fill='%23ffffff'/><rect x='16' y='15' width='3' height='3' fill='%23ffffff'/><rect x='45' y='30' width='6' height='12' fill='%23ffe8c0'/><rect x='40' y='22' width='16' height='8' fill='%234fa9ff'/><rect x='42' y='19' width='12' height='4' fill='%234fa9ff'/><rect x='44' y='23' width='3' height='3' fill='%23ffffff'/><rect x='50' y='24' width='2' height='2' fill='%23ffffff'/><rect x='64' y='36' width='2' height='6' fill='%236cd957'/><rect x='61' y='38' width='8' height='4' fill='%236cd957'/></svg>") center 85% / auto 84px repeat-x,
-    linear-gradient(180deg, rgba(255,200,100,.08), rgba(255,200,100,0) 40%),
-    linear-gradient(0deg, #6e521a 0 14%, #a87f2a 14% 19%, transparent 19%);
-}
-/* FROZEN PEAK — snow-capped mountains */
-html[data-zone="peak"] .zone-layer {
-  background:
-    url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 104 64' shape-rendering='crispEdges'><rect x='30' y='14' width='8' height='6' fill='%235a6a85'/><rect x='26' y='20' width='16' height='6' fill='%235a6a85'/><rect x='22' y='26' width='24' height='6' fill='%235a6a85'/><rect x='16' y='32' width='36' height='6' fill='%235a6a85'/><rect x='10' y='38' width='48' height='26' fill='%235a6a85'/><rect x='30' y='14' width='8' height='6' fill='%23ffffff'/><rect x='27' y='20' width='6' height='4' fill='%23ffffff'/><rect x='35' y='20' width='5' height='4' fill='%23ffffff'/><rect x='24' y='26' width='5' height='3' fill='%23ffffff'/><rect x='74' y='26' width='6' height='6' fill='%23495873'/><rect x='70' y='32' width='14' height='6' fill='%23495873'/><rect x='64' y='38' width='26' height='26' fill='%23495873'/><rect x='74' y='26' width='6' height='6' fill='%23ffffff'/><rect x='71' y='32' width='5' height='3' fill='%23ffffff'/></svg>") center 83% / auto 122px repeat-x,
-    linear-gradient(180deg, rgba(180,210,255,.12), rgba(180,210,255,0) 42%),
-    linear-gradient(0deg, #a9c7df 0 13%, #dfeefb 13% 18%, transparent 18%);
-}
-/* THE COSMOS — a ringed planet and a moon drifting in the void */
-html[data-zone="cosmos"] .zone-layer {
-  background:
-    url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 72 56' shape-rendering='crispEdges'><ellipse cx='30' cy='26' rx='30' ry='8' fill='none' stroke='%23b8860b' stroke-width='3' transform='rotate(-18 30 26)'/><circle cx='30' cy='26' r='15' fill='%23ffd23f'/><rect x='24' y='22' width='5' height='3' fill='%23e0a81e'/><rect x='32' y='30' width='6' height='3' fill='%23e0a81e'/><circle cx='61' cy='12' r='5' fill='%23b06bff'/></svg>") 84% 34% / auto 120px no-repeat,
-    radial-gradient(130% 90% at 50% 100%, rgba(124,77,200,.14), transparent 62%),
-    radial-gradient(90% 60% at 18% 12%, rgba(79,169,255,.08), transparent 55%);
-}
-
 /* rising bubbles — only in the UNDERSEA zone */
 .bubbles {
   position: fixed;
@@ -3259,7 +3210,7 @@ html[data-zone="undersea"] .bubbles { display: block; animation: bubbleRise 14s 
   font-size: 10px;
   background: transparent;
   border: none;
-  color: #5b5b8f;
+  color: var(--hint);
   cursor: pointer;
   padding: 4px 6px;
   flex-shrink: 0;
