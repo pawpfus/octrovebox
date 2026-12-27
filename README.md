@@ -15,7 +15,7 @@ A fully client-side personal finance tracker with a retro 8-bit theme. No backen
 - **By month** — income, spent and the Spending Map show the current month, with a picker for earlier ones; the balance is all-time
 - **Quest Log** — HOME shows the latest 5 entries; **SEE ALL** opens the full history, one line per entry, grouped by day with daily totals; tap a line to edit or delete it; it has a name search and type, category and month filters; a deleted entry can be taken back with UNDO for a few seconds
 - **Spending Map** — animated XP-style bars showing where your money goes
-- **Leveling + XP bar** — gain a level for every $1,000 earned, with a live XP bar filling toward the next level and a level-up jingle
+- **Leveling + XP bar** — levels come from habits, not income: logging entries, the daily chest, quests, bounties and every month under budget, with a live XP bar filling toward the next level and a level-up jingle
 
 ### 🗺️ Side Quests (Deeds)
 A set of auto-tracked challenges (log 5 entries, spend in 3 categories, reach a $5,000 balance, hit a 3-month budget streak, complete a savings quest, and more). Each shows live progress and fires a celebration when you complete it. They live behind a collapsible **📜 DEEDS** toggle on the Quest Board (with a live done/total count) so the board stays tidy. Completing *every* deed unlocks the secret MIDAS skin and the final COSMOS zone.
@@ -51,7 +51,9 @@ Filter entries by category and by month, and see a live count + net total of wha
 Tap any entry to edit its name, amount, category, type, or **date**. Every entry has a date field (defaults to today) so you can **backdate** old transactions — the Quest Log, monthly streak, World Map history, and all trends use the entry's real date.
 
 ### ★ Starting balance
-Set your real opening balance (tap **START ✎** next to BALANCE, or the balance itself later on) so Balance reflects actual money on hand, not just the sum since you began logging. Balance = starting balance + income − expenses.
+Tap **START ✎** next to BALANCE and enter how much you have. When the balance drifts from the real thing, tap it, enter what you have now, and either log the difference or only correct the balance.
+
+The same screen splits your money into up to five **wallets** (cash, bank, e-wallet). Entries then say which wallet they touch, and moving money between wallets is neither income nor spending.
 
 ### 🔥 Streak Tracking
 A `🔥 X MO` counter in the HUD counts consecutive completed months you stayed under your Budget Boss limit.

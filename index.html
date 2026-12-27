@@ -27,7 +27,7 @@
   <link rel="preload" href="fonts/press-start-2p-latin.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="fonts/vt323-latin.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="fonts/octro-pixels.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="styles.css?v=212" />
+  <link rel="stylesheet" href="styles.css?v=213" />
 </head>
 
 <body>
@@ -90,9 +90,10 @@
         <div class="hud-cell balance">
           <div class="hud-label">
             <span class="stat-label">BALANCE</span>
-            <button type="button" class="mini-btn hud-home" id="editStartBtn" title="Set starting balance">START ✎</button>
+            <button type="button" class="mini-btn hud-home" id="editStartBtn" title="Set how much money you have">START ✎</button>
           </div>
-          <button type="button" class="stat-value" id="balanceValue" title="Tap to change your starting balance">Rp0</button>
+          <button type="button" class="stat-value" id="balanceValue" title="Tap to match it to your real money">Rp0</button>
+          <p class="wallet-line hud-home" id="walletLine" hidden></p>
         </div>
         <div class="month-bar hud-month" role="group" aria-label="Month shown">
           <button type="button" class="month-nav" data-step="-1" aria-label="Previous month">◀</button>
@@ -110,14 +111,6 @@
       </div>
       <!-- what the monthly budget still allows; opens the Budget Boss -->
       <button type="button" class="budget-left hud-home" id="budgetLeft" hidden></button>
-      <div class="hud-home">
-        <div class="editor hidden" id="startEditor">
-          <span class="field-label">STARTING BALANCE</span>
-          <span class="dollar2">Rp</span>
-          <input type="number" id="startInput" step="1" placeholder="0" aria-label="Starting balance" />
-          <button type="button" class="mini-save" id="startSave">OK</button>
-        </div>
-      </div>
     </section>
 
     <!-- ===== THE ORACLE — tips from your data ===== -->
@@ -571,6 +564,12 @@
           <select id="categoryInput" hidden></select>
         </div>
 
+        <!-- only with two or more wallets -->
+        <div class="field" id="walletField" role="group" aria-labelledby="walletLabel" hidden>
+          <span class="field-label" id="walletLabel">FROM</span>
+          <div class="wallet-pick" id="walletPick"></div>
+        </div>
+
         <!-- live budget ring: shows how much of THIS category's monthly limit is left -->
         <div class="cat-ring" id="catRing" hidden>
           <span class="cat-ring-dial">
@@ -635,6 +634,57 @@
     </div>
   </div>
 
+  <!-- ===== MY MONEY — match the balance to real money, and split it into wallets ===== -->
+  <div class="tool-overlay" id="moneyOverlay" hidden>
+    <div class="tool-card" role="dialog" aria-modal="true" aria-labelledby="moneyTitle">
+      <button type="button" class="tool-close" id="moneyClose" aria-label="Close">✕</button>
+      <h2 class="tool-title" id="moneyTitle">MY MONEY</h2>
+      <div class="money-list" id="moneyList"></div>
+
+      <form id="fixForm" autocomplete="off">
+        <label class="field">
+          <span class="field-label" id="fixLabel">HOW MUCH DO YOU HAVE NOW?</span>
+          <span class="amount-wrap"><span class="dollar">Rp</span><input type="number" inputmode="decimal" id="fixInput" step="any" required /></span>
+        </label>
+        <p class="tool-sub" id="fixDiff" aria-live="polite"></p>
+        <button type="submit" class="mem-btn main" id="fixLog">LOG THE DIFFERENCE</button>
+        <button type="button" class="mem-btn" id="fixOnly">ONLY CHANGE THE BALANCE</button>
+      </form>
+
+      <form id="walletForm" autocomplete="off" hidden>
+        <label class="field"><span class="field-label">WALLET NAME</span><input type="text" id="walletName" maxlength="12" placeholder="e.g. BANK" required /></label>
+        <div id="walletNew">
+        <label class="field">
+          <span class="field-label">MONEY IN IT NOW</span>
+          <span class="amount-wrap"><span class="dollar">Rp</span><input type="number" inputmode="decimal" id="walletAmount" step="any" placeholder="0" /></span>
+        </label>
+        <label class="check-row"><input type="checkbox" id="walletPart" checked /><span>Already counted in my balance</span></label>
+        </div>
+        <button type="submit" class="mem-btn main" id="walletSave">ADD WALLET</button>
+      </form>
+
+      <form id="moveForm" autocomplete="off" hidden>
+        <div class="map-row">
+          <label>FROM<div class="select-wrap"><select id="moveFrom"></select></div></label>
+          <label>TO<div class="select-wrap"><select id="moveTo"></select></div></label>
+        </div>
+        <label class="field">
+          <span class="field-label">AMOUNT</span>
+          <span class="amount-wrap"><span class="dollar">Rp</span><input type="number" inputmode="decimal" id="moveAmount" min="0" step="any" required /></span>
+        </label>
+        <button type="submit" class="mem-btn main">MOVE MONEY</button>
+        <p class="tool-sub">Moving money between your own wallets is not income or spending.</p>
+      </form>
+
+      <div class="money-tabs" id="moneyTabs">
+        <button type="button" class="mem-btn" data-mode="add" id="walletAdd">+ ADD A WALLET</button>
+        <button type="button" class="mem-btn" data-mode="move" id="walletMove">⇄ MOVE MONEY</button>
+        <button type="button" class="mem-btn" data-mode="name" id="walletRename">✎ RENAME</button>
+        <button type="button" class="mem-btn bad" id="walletRemove">✕ REMOVE WALLET</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ===== CHANGE CURRENCY — convert amounts or only swap the symbol ===== -->
   <div class="tool-overlay" id="curOverlay" hidden>
     <div class="tool-card" role="dialog" aria-modal="true" aria-labelledby="curTitle">
@@ -679,6 +729,7 @@
             <option value="earn">All income</option>
           </select></div></label>
         </div>
+        <label class="map-wallet" id="mapWalletRow" hidden>WALLET<div class="select-wrap"><select id="mapWallet"></select></div></label>
         <div class="import-summary" id="importSummary"></div>
         <div class="import-preview" id="importPreview"></div>
         <button type="button" class="tool-btn primary wide" id="importCommit">IMPORT</button>
@@ -884,7 +935,7 @@
     </div>
   </div>
 
-  <script src="app.js?v=202"></script>
+  <script src="app.js?v=203"></script>
 </body>
 
 </html>

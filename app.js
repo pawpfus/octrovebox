@@ -6,7 +6,7 @@
 const STORE_KEY = 'coinQuest.v1';
 const BACKUP_KEY = 'coinQuest.v1.bak';   // rolling last-known-good copy, for recovery
 const SLOTS_KEY = 'coinQuest.slots';     // memory card: [slot|null ×3], sealed with the PIN when one is set
-const SCHEMA = 3;               // data schema version (bump when the save shape changes)
+const SCHEMA = 4;               // data schema version (bump when the save shape changes)
 
 const CATEGORIES = {
   expense: [
@@ -140,6 +140,7 @@ function makeTx(o) {
     id: newId(), date: o.date || Date.now(), type: o.type,
     desc: (o.desc || '').replace(/\s+/g, ' ').trim().slice(0, 28), amount: o.amount,
     category: o.category || 'other', owner: o.owner || activePlayer(),
+    ...(manyWallets() ? { wallet: walletOf(o) } : {}),
   };
 }
 
@@ -169,7 +170,9 @@ function parseDateLoose(str) {
 /* ---------------- state ---------------- */
 let state = {
   transactions: [],
-  openingBalance: 0,    // real starting balance before any logged entries
+  openingBalance: 0,    // money in the first wallet before any logged entries
+  wallets: [],          // empty = one pot. Else [{ id:'main', name }, { id, name, opening }]; entries carry `wallet`
+  lastWallet: '',       // the wallet a new entry starts on
   soundOn: true,
   musicOn: false,
   musicTrack: 0,
@@ -186,7 +189,8 @@ let state = {
   themesSeen: [],       // skins already announced as unlocked
   lastChest: null,      // YYYY-MM-DD of last daily-chest open
   chestStreak: 0,       // consecutive days opening the chest
-  bonusXp: 0,           // XP earned by *playing* (logging, chests, quests) — added on top of income
+  bonusXp: 0,           // XP earned by habits: logging, chests, quests, months under budget
+  budgetXp: 0,          // last month (year * 12 + month) rewarded for staying under budget
   rainbow: false,       // cheat-code rainbow mode
   bounties: null,       // { week:'YYYY-MM-DD'(Monday), done:[ids] } — weekly bounty progress
   bountyStreak: 0,      // weeks where all bounties were cleared
@@ -213,6 +217,7 @@ let state = {
   nwHistory: [],          // NET WORTH snapshots over time: { d:'YYYY-MM-DD', v, t }
   deepFloor: 'trading',   // last-opened floor in The Deep
 };
+let levelsChanged = false;       // an older save just moved to habit levels: say so once
 const BLANK_SAVE = JSON.stringify(state);   // what a brand-new game looks like (see resetAll)
 let appReady = false;   // true after init, so quests don't celebrate on load
 let currentType = 'expense';
@@ -245,7 +250,7 @@ const els = {
   catFilter: $('catFilter'), monthFilter: $('monthFilter'), logSummary: $('logSummary'),
   catBars: $('catBars'), catEmpty: $('catEmpty'),
   filters: $('logFilters'), mute: $('muteBtn'), music: $('musicBtn'),
-  editStartBtn: $('editStartBtn'), startEditor: $('startEditor'), startInput: $('startInput'), startSave: $('startSave'),
+  editStartBtn: $('editStartBtn'), walletLine: $('walletLine'),
   sfxVol: $('sfxVol'), musicVol: $('musicVol'),
   reset: $('resetBtn'), toast: $('toast'),
   exportBtn: $('exportBtn'), printReport: $('printReport'),
@@ -443,7 +448,7 @@ function readSave(key) {
 }
 function applyLoaded(parsed) {
   if (parsed && parsed.enc === 'aesgcm') { encryptedWrapper = parsed; return; } // need the PIN first
-  state = { ...state, ...parsed };
+  state = { ...state, schema: 1, ...parsed };
 }
 function load() {
   const primary = readSave(STORE_KEY);
@@ -576,12 +581,15 @@ function catInfo(type, id) {
   return (CATEGORIES[type] || []).find((c) => c.id === id)
     || { name: String(id == null ? '?' : id).replace(/[<>&"']/g, '').slice(0, 40), icon: '❓' };
 }
-function levelFor(income) {
-  return Math.max(1, Math.floor(income / 1000) + 1); // +1 level per 1000 XP
+const LOG_XP = 10, BUDGET_XP = 200;      // for logging an entry; for a month under budget
+// Level n takes 100 × n XP to finish: quick at first, slower later
+const xpToReach = (level) => 50 * level * (level - 1);
+function levelFor(xp) {
+  return Math.floor((1 + Math.sqrt(1 + 0.08 * Math.max(0, xp))) / 2 + 1e-9);
 }
-// XP = lifetime income PLUS bonus XP earned by *playing* (logging, chests, quests…).
-// Income still counts, so existing players keep their level — actions now also push it.
-function totalXp() { return Math.max(0, totals().income + (state.bonusXp || 0)); }
+// XP comes from habits only. Income doesn't count: it would tie levels to
+// salary and currency instead of to keeping track.
+function totalXp() { return Math.max(0, state.bonusXp || 0); }
 // silent XP bump + floating "+N XP" — the following renderStats handles any level-up
 function addXp(amount) {
   if (!(amount > 0)) return;
@@ -658,6 +666,17 @@ function migrate() {
   if (!Array.isArray(state.jars)) state.jars = [];
   if (!Array.isArray(state.nwHistory)) state.nwHistory = [];
   if (typeof state.bonusXp !== 'number' || !isFinite(state.bonusXp)) state.bonusXp = 0;
+  state.wallets = cleanWallets(state.wallets);
+  if (Number(state.schema) < 4) {
+    // Income used to count as XP, and changing currency hid some of it in bonusXp.
+    // Rebuild what the habits were worth when the stored figure can't be right.
+    const earned = state.transactions.filter((t) => !t.auto).length * LOG_XP
+      + (Array.isArray(state.questsDone) ? state.questsDone.length : 0) * 40
+      + (Number(state.chestStreak) || 0) * 25 + (Number(state.bountyStreak) || 0) * 160;
+    const kept = state.bonusXp >= 0 && state.bonusXp <= Math.max(5000, earned * 3) ? state.bonusXp : 0;
+    state.bonusXp = Math.max(kept, earned);
+    levelsChanged = state.transactions.length > 0;
+  }
   state.schema = SCHEMA;
 }
 // per-player income/expense/net split
@@ -699,12 +718,33 @@ function catSpend(category) {
 /* ============================================================
    RENDER
 ============================================================ */
+/* ---- WALLETS: optional pots (cash, bank, e-wallet). One pot until a second is added;
+   the first keeps openingBalance and every entry that names no other wallet. ---- */
+const MAIN = 'main', MAX_WALLETS = 5;
+function cleanWallets(list) {
+  const seen = new Set();
+  const ok = (Array.isArray(list) ? list : []).filter((w) => w && typeof w === 'object' && /^\w{1,20}$/.test(w.id) && !seen.has(w.id) && seen.add(w.id))
+    .map((w) => ({ id: w.id, name: String(w.name || 'WALLET').slice(0, 12), opening: w.id === MAIN ? 0 : Number(w.opening) || 0 }));
+  return seen.has(MAIN) && ok.length > 1 ? ok.slice(0, MAX_WALLETS) : [];
+}
+const manyWallets = () => state.wallets.length > 1;
+const walletOf = (t) => (state.wallets.some((w) => w.id === t.wallet) ? t.wallet : MAIN);
+const walletName = (id) => (state.wallets.find((w) => w.id === id) || { name: 'MY MONEY' }).name;
+function openingOf(id) { return (id === MAIN ? state.openingBalance : state.wallets.find((w) => w.id === id).opening) || 0; }
+function setOpening(id, v) { if (id === MAIN) state.openingBalance = v; else state.wallets.find((w) => w.id === id).opening = v; }
+const openingTotal = () => state.wallets.reduce((s, w) => s + (w.id === MAIN ? 0 : w.opening), state.openingBalance || 0);
+function walletBalance(id) {
+  return state.transactions.reduce((s, t) => (walletOf(t) !== id ? s : s + (t.type === 'income' ? t.amount : -t.amount)), openingOf(id));
+}
+// money sums in whole currency units (no 0.30000000000000004)
+const money = (v) => { const p = Math.pow(10, cur().frac || 0); return Math.round(v * p) / p; };
+
 function totals() {
   let income = 0, expense = 0;
   state.transactions.forEach((t) => {
     if (t.type === 'income') income += t.amount; else expense += t.amount;
   });
-  return { income, expense, balance: (state.openingBalance || 0) + income - expense };
+  return { income, expense, balance: openingTotal() + income - expense };
 }
 
 const prevStat = { income: 0, expense: 0, balance: 0 };
@@ -810,16 +850,18 @@ function renderStats(prevLevel) {
   els.balanceCard.classList.toggle('negative', balance < 0);
 
 
-  // once a starting balance is set, tapping the balance changes it
-  els.editStartBtn.hidden = !!state.openingBalance || state.transactions.length >= 8;
+  els.walletLine.hidden = !manyWallets();
+  els.walletLine.innerHTML = manyWallets() ? state.wallets.map((w) => `<span>${escapeHtml(w.name)} <b>${fmt(walletBalance(w.id))}</b></span>`).join('') : '';
+  // once there is a balance, tapping it corrects it
+  els.editStartBtn.hidden = !!openingTotal() || state.transactions.length >= 8;
 
   const level = levelFor(totalXp());
   els.streak.textContent = 'LV.' + level;
 
-  // XP bar: progress through the current level (1000 XP per level; income + action XP)
-  const xpInto = totalXp() % 1000;
-  els.xpFill.style.width = barW(xpInto / 1000 * 100);
-  els.xpNext.textContent = Math.floor(xpInto) + ' / 1000 XP';
+  // XP bar: progress through the current level
+  const xpInto = totalXp() - xpToReach(level), xpNeed = 100 * level;
+  els.xpFill.style.width = barW(xpInto / xpNeed * 100);
+  els.xpNext.textContent = Math.floor(xpInto) + ' / ' + xpNeed + ' XP';
 
   [els.balance, els.income, els.expense].forEach((el) => {
     el.classList.remove('pulse'); void el.offsetWidth; el.classList.add('pulse');
@@ -913,7 +955,7 @@ function txRow(t, underDay) {
   li.innerHTML = `<button type="button" class="tx-open" data-id="${t.id}">
       <span class="tx-icon" aria-hidden="true">${c.icon}</span>
       <span class="tx-desc">${escapeHtml(t.desc)}</span>
-      <span class="tx-meta">${c.name}${underDay === true ? '' : ' · ' + date}${ownerBadge}</span>
+      <span class="tx-meta">${c.name}${manyWallets() ? ' · ' + escapeHtml(walletName(walletOf(t))) : ''}${underDay === true ? '' : ' · ' + date}${ownerBadge}</span>
       <span class="tx-amount ${t.type}">${t.type === 'income' ? '+' : '-'}${fmt(t.amount).replace('-','')}</span>
     </button>`;
   return li;
@@ -1463,7 +1505,7 @@ function renderGoal() {
     if (!state.goalCelebrated) {
       state.goalCelebrated = true; save();
       sfx.victory(); coinRain(24); showToast('🏆 QUEST COMPLETE: ' + state.goal.name + '!', true);
-      if (appReady) gainXp(75);
+      if (appReady) gainXp(200);
     }
   } else {
     els.goalChest.textContent = '💰';
@@ -1592,6 +1634,14 @@ function streakMonths() {
     if (monthTotals(y, m).expense <= state.budget) streak++; else break;
   }
   return streak;
+}
+// last month stayed within the budget: worth more than any single entry
+function rewardBudgetMonth() {
+  const last = thisMonth() - 1, { expense } = monthTotals(Math.floor(last / 12), last % 12);
+  if (!state.budget || state.budgetXp >= last || !expense || expense > state.budget) return;
+  state.budgetXp = last;
+  showToast('🛡️ ' + MONTHS[last % 12] + ' UNDER BUDGET! +' + BUDGET_XP + ' XP', true);
+  gainXp(BUDGET_XP);
 }
 function renderStreak() {
   const s = streakMonths();
@@ -2189,6 +2239,9 @@ function classifyColumns(raw) {
     fillSel(mapDesc, model.headers, model.descIdx);
     fillSel(mapAmt, model.headers, model.amtIdx);
     mapSign.value = model.signMode;
+    $('mapWalletRow').hidden = !manyWallets();
+    $('mapWallet').innerHTML = state.wallets.map((w) => `<option value="${w.id}">${escapeHtml(w.name)}</option>`).join('');
+    $('mapWallet').value = walletOf({ wallet: state.lastWallet });
     elMap.hidden = false;
     build();
   }
@@ -2204,7 +2257,7 @@ function classifyColumns(raw) {
   elCommit.addEventListener('click', () => {
     const add = built.filter((b) => b.valid && !b.dup);
     if (!add.length) { sfx.error(); return; }
-    add.forEach((b) => { state.transactions.push(makeTx(b)); learnCategory(b.desc, b.type, b.category); });
+    add.forEach((b) => { state.transactions.push(makeTx({ ...b, wallet: $('mapWallet').value })); learnCategory(b.desc, b.type, b.category); });
     save(); sfx.coin(); renderAll();
     showToast('📥 IMPORTED ' + add.length + ' ENTR' + (add.length > 1 ? 'IES' : 'Y'));
     close();
@@ -2257,7 +2310,7 @@ function netWorthSeries() {
   if (txs.length >= 2) {
     const nw = netWorth();
     const offset = nw.assets - nw.debts;          // vertical shift; trend is in the cash flow
-    let running = state.openingBalance || 0;
+    let running = openingTotal();
     const byDay = new Map();
     byDay.set('__open', running);                  // anchor: balance before the first entry
     txs.forEach((t) => {
@@ -2897,7 +2950,7 @@ function runRecurring() {
       state.transactions.push({
         id: newId(), date: r.nextDue, type: r.type,
         desc: r.desc, amount: r.amount, category: r.category, auto: true,
-        owner: (r.owner === 'p2' ? 'p2' : 'p1'),
+        owner: (r.owner === 'p2' ? 'p2' : 'p1'), wallet: r.wallet,
       });
       r.lastRun = r.nextDue;
       r.nextDue = addPeriod(r.nextDue, r.freq, r.day);
@@ -2994,7 +3047,7 @@ function renderBackupLine() {
 ============================================================ */
 const OB_STEPS = [
   { art: '<img class="ob-logo" src="logo.png?v=1" alt="Octrovebox" />', title: 'WELCOME TO OCTROVEBOX', body: 'Track your money like a retro RPG. Everything stays on your device.' },
-  { art: '★',  title: 'SET YOUR BALANCE',     body: 'Tap START ✎ next to BALANCE and enter how much money you have now.' },
+  { art: '★',  title: 'SET YOUR BALANCE',     body: 'Tap START ✎ next to BALANCE and enter how much money you have now. Tap the balance later if it drifts from the real thing.' },
   { art: '+',  title: 'LOG AN ENTRY',         body: 'Tap + at the bottom and record what you SPEND or EARN. Use REPEAT for salary, rent or subscriptions.' },
   { art: '⚔️', title: 'BEAT THE BOSS',        body: 'Set a monthly budget and stay under it. New skins unlock as your savings grow.' },
 ];
@@ -3154,7 +3207,7 @@ function againEntries() {
   const seen = new Map();
   recentOfType().forEach((t) => {
     const name = String(t.desc).toLowerCase();
-    if (auto.has(name)) return;                       // REPEAT already logs these
+    if (auto.has(name) || t.fix) return;                       // REPEAT already logs these
     const key = t.category + '|' + name, s = seen.get(key);
     if (!s) seen.set(key, { n: 1, last: t });
     else { s.n += 1; if (byNewest(t, s.last) < 0) s.last = t; }
@@ -3187,7 +3240,7 @@ function logAgain(id) {
   const from = state.transactions.find((t) => t.id === Number(id));
   if (!from) return;
   const prevLevel = levelFor(totalXp());
-  const tx = makeTx({ type: from.type, desc: from.desc, amount: from.amount, category: from.category });
+  const tx = makeTx({ type: from.type, desc: from.desc, amount: from.amount, category: from.category, wallet: from.wallet });
   state.transactions.push(tx);
   afterLog(tx, prevLevel);
   offerUndo((tx.type === 'income' ? '▲ ' : '▼ ') + fmt(tx.amount) + ' · ' + tx.desc, () => takeBack(tx, LOG_XP));
@@ -3238,6 +3291,7 @@ function setType(type) {
   applyAutoCat();
   renderCatRing();
   renderAgain();
+  renderWalletPick();
   sfx.click();
 }
 // auto-pick a category from the current description, unless the user picked one
@@ -3355,8 +3409,10 @@ function openEntry() {
   if (!editing && currentType !== 'expense' && !els.amount.value && !els.desc.value) setType('expense');
   if (!editing && !catTouched) { fillCategories(); applyAutoCat(); }
   if (!editing && tsToYmd(pickerDate) === todayStr()) setDateToday();     // the time decides the order in LATEST
+  if (!editing && !els.amount.value) entryWallet = walletOf({ wallet: state.lastWallet });
   renderCatRing();
   renderAgain();
+  renderWalletPick();
   showWhen();
   els.sheet.hidden = false;
   document.body.classList.add('sheet-open');
@@ -3373,10 +3429,19 @@ function closeEntry() {
   else document.activeElement.blur();
 }
 
+// FROM / INTO: which wallet the entry touches
+let entryWallet = MAIN;
+function renderWalletPick() {
+  $('walletField').hidden = !manyWallets();
+  $('walletLabel').textContent = currentType === 'income' ? 'INTO' : 'FROM';
+  $('walletPick').innerHTML = state.wallets.map((w) => `<button type="button" class="wallet-btn" data-id="${w.id}" aria-pressed="${w.id === entryWallet}">${escapeHtml(w.name)}</button>`).join('');
+}
+
 function startEdit(id) {
   const tx = state.transactions.find((t) => t.id === Number(id));
   if (!tx) return;
   editingId = tx.id;
+  entryWallet = walletOf(tx);
   setType(tx.type);
   els.desc.value = tx.desc === catInfo(tx.type, tx.category).name ? '' : tx.desc;   // named after its category
   els.amount.value = tx.amount;
@@ -3394,7 +3459,6 @@ function resetForm() {
   els.submit.textContent = submitLabel();
 }
 
-const LOG_XP = 10;               // for logging an entry — leveling rewards *playing*
 // everything that follows a new entry, however it was logged
 function afterLog(tx, prevLevel) {
   addXp(LOG_XP);
@@ -3419,7 +3483,7 @@ function addTx(e) {
   // edit mode: update the existing entry and exit
   if (editingId != null) {
     const tx = state.transactions.find((t) => t.id === editingId);
-    if (tx) { tx.type = currentType; tx.desc = desc; tx.amount = amount; tx.category = els.category.value; tx.date = pickerDate; }
+    if (tx) { tx.type = currentType; tx.desc = desc; tx.amount = amount; tx.category = els.category.value; tx.date = pickerDate; if (manyWallets()) tx.wallet = entryWallet; }
     learnCategory(named, currentType, els.category.value);
     editingId = null;
     save(); sfx.click();
@@ -3437,7 +3501,8 @@ function addTx(e) {
   const category = els.category.value;
   learnCategory(named, currentType, category);   // adapt future guesses to your wording
   const owner = activePlayer();
-  const tx = makeTx({ date: pickerDate, type: currentType, desc, amount, category, owner });
+  state.lastWallet = entryWallet;
+  const tx = makeTx({ date: pickerDate, type: currentType, desc, amount, category, owner, wallet: entryWallet });
   state.transactions.push(tx);
 
   showToast((currentType === 'income' ? '▲ ' : '▼ ') + fmt(amount) + ' · ' + desc);   // the panel can be open on any tab
@@ -3445,7 +3510,7 @@ function addTx(e) {
   const rep = els.repeatInput ? els.repeatInput.value : 'off';
   if (rep === 'weekly' || rep === 'monthly') {
     state.recurring.push({
-      id: newId(), type: currentType, desc, amount, category, owner,
+      id: newId(), type: currentType, desc, amount, category, owner, wallet: tx.wallet,
       freq: rep, nextDue: addPeriod(pickerDate, rep), lastRun: pickerDate, day: new Date(pickerDate).getDate(),
     });
     showToast('🔁 REPEAT SET: ' + freqLabel(rep) + ' "' + desc + '"');
@@ -3472,22 +3537,95 @@ function deleteTx(id) {
   offerUndo(gone.length > 1 ? gone.length + ' ENTRIES DELETED' : 'DELETED · ' + tx.desc, () => state.transactions.push(...gone), gone);
 }
 
-/* ---- starting balance editor ---- */
-function closeStart() { els.startEditor.classList.add('hidden'); statsExpanded = false; }
-function toggleStartEditor() {
-  const open = els.startEditor.classList.toggle('hidden') === false;
-  statsExpanded = open; repaintStats();        // and show the exact figure meanwhile
-  if (open) { els.startInput.value = state.openingBalance || ''; els.startInput.focus(); }
+/* ---- MY MONEY: match the balance to real money, wallets, moving between them ---- */
+const pot = { id: MAIN, mode: 'fix' };       // the wallet on show, and which form is open
+function openMoney() {
   sfx.click();
+  if (!state.wallets.some((w) => w.id === pot.id)) pot.id = MAIN;
+  pot.mode = 'fix';
+  $('moneyOverlay').hidden = false;
+  renderMoney();
+  $('fixInput').focus({ preventScroll: true }); $('fixInput').select();
 }
-function saveStart() {
-  const v = parseFloat(els.startInput.value);
-  if (Number.isNaN(v)) { sfx.error(); shake(els.startEditor); return; }
-  state.openingBalance = v;
-  save(); sfx.coin();
-  closeStart();
-  showToast('★ STARTING BALANCE SET: ' + fmt(v));
-  renderAll();
+function closeMoney() { $('moneyOverlay').hidden = true; }
+function renderMoney() {
+  const many = manyWallets(), fix = pot.mode === 'fix';
+  $('moneyTitle').textContent = pot.mode === 'add' ? '+ NEW WALLET' : pot.mode === 'move' ? '⇄ MOVE MONEY' : pot.mode === 'name' ? '✎ RENAME' : 'MY MONEY';
+  $('moneyList').hidden = !many || !fix;
+  $('moneyList').innerHTML = state.wallets.map((w) => `<button type="button" class="money-row" data-id="${w.id}" aria-pressed="${w.id === pot.id}"><span>${escapeHtml(w.name)}</span><b>${fmt(walletBalance(w.id))}</b></button>`).join('');
+  $('fixForm').hidden = !fix; $('walletForm').hidden = pot.mode !== 'add' && pot.mode !== 'name';
+  $('walletNew').hidden = pot.mode !== 'add';
+  $('walletSave').textContent = pot.mode === 'name' ? 'SAVE NAME' : 'ADD WALLET';
+  if (pot.mode === 'name') $('walletName').value = walletName(pot.id);
+  $('moveForm').hidden = pot.mode !== 'move';
+  $('fixLabel').textContent = many ? 'HOW MUCH IS IN ' + walletName(pot.id) + ' NOW?' : 'HOW MUCH DO YOU HAVE NOW?';
+  $('fixInput').value = state.transactions.length || openingTotal() ? money(walletBalance(pot.id)) : '';
+  $('moneyTabs').hidden = !fix;
+  $('walletAdd').hidden = !fix || state.wallets.length >= MAX_WALLETS;
+  $('walletMove').hidden = !fix || !many;
+  $('walletRename').hidden = !fix || !many;
+  $('walletRemove').hidden = !fix || !many || pot.id === MAIN;
+  if (pot.mode === 'move') {
+    const opts = state.wallets.map((w) => `<option value="${w.id}">${escapeHtml(w.name)}</option>`).join('');
+    $('moveFrom').innerHTML = $('moveTo').innerHTML = opts;
+    $('moveFrom').value = pot.id; $('moveTo').value = state.wallets.find((w) => w.id !== pot.id).id;
+  }
+  showFix();
+}
+// how far the app is off, and what each button will do about it
+function fixDiff() {
+  const v = parseFloat($('fixInput').value);
+  return Number.isFinite(v) ? money(v - walletBalance(pot.id)) : null;
+}
+function showFix() {
+  const d = fixDiff(), fresh = !state.transactions.length;       // nothing logged yet: just set it
+  $('fixLog').hidden = fresh || !d;               // nothing to correct, nothing to press
+  $('fixOnly').hidden = !fresh && !d;
+  $('fixOnly').textContent = fresh ? 'SAVE' : 'ONLY CHANGE THE BALANCE';
+  $('fixOnly').classList.toggle('main', fresh);
+  $('fixOnly').disabled = !d;
+  $('fixDiff').textContent = d === null ? (fresh ? 'Count everything you want to track.' : '')
+    : !d ? (fresh ? '' : 'It matches. Nothing to change.')
+    : fresh ? fmt(parseFloat($('fixInput').value))
+    : fmt(Math.abs(d)) + (d < 0 ? ' less' : ' more') + ' than the app says. Log it if you forgot to write ' + (d < 0 ? 'spending' : 'income') + ' down.';
+}
+function applyFix(log) {
+  const id = pot.id, d = fixDiff();
+  if (!d) return;
+  if (log) {
+    const tx = { ...makeTx({ type: d > 0 ? 'income' : 'expense', desc: 'UNTRACKED', amount: Math.abs(d), category: 'other', wallet: id }), fix: true };
+    state.transactions.push(tx);
+    moneyDone('BALANCE CORRECTED', () => takeBack(tx, 0));
+  } else {
+    setOpening(id, money(openingOf(id) + d));
+    moneyDone('BALANCE SET', () => { if (id === MAIN || state.wallets.some((w) => w.id === id)) setOpening(id, money(openingOf(id) - d)); });
+  }
+}
+function moneyDone(text, back) {
+  save(); sfx.coin(); closeMoney(); renderAll();
+  offerUndo(text, back);
+}
+function addWallet(name, amount, part) {
+  if (!state.wallets.length) state.wallets = [{ id: MAIN, name: 'CASH', opening: 0 }];
+  const id = 'w' + newId();
+  state.wallets.push({ id, name, opening: money(amount) });
+  if (part) state.openingBalance = money(openingOf(MAIN) - amount);     // it was in the balance already
+  pot.id = id; pot.mode = 'fix';
+  save(); sfx.coin(); renderAll(); renderMoney();
+}
+// its entries and money go back to the first wallet, so the total stays the same
+function removeWallet(id) {
+  state.openingBalance = money(openingOf(MAIN) + openingOf(id));
+  [state.transactions, state.recurring].forEach((l) => l.forEach((t) => { if (t.wallet === id) t.wallet = MAIN; }));
+  state.wallets = cleanWallets(state.wallets.filter((w) => w.id !== id));
+  pot.id = MAIN;
+  dropUndo(); save(); sfx.delete(); renderAll(); renderMoney();
+}
+function moveMoney(from, to, amount) {
+  if (from === to || !(amount > 0)) { sfx.error(); shake($('moveForm')); return; }
+  const shift = (a, b) => { setOpening(a, money(openingOf(a) - amount)); setOpening(b, money(openingOf(b) + amount)); };
+  shift(from, to);
+  moneyDone('MOVED ' + fmt(amount) + ' TO ' + walletName(to), () => { if ([from, to].every((id) => state.wallets.some((w) => w.id === id))) shift(to, from); });
 }
 
 /* ---- budget boss editor ---- */
@@ -3719,12 +3857,15 @@ function importBackup(file) {
 function applySave(data) {
   const obj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
   // whatever is open or can be undone belongs to the game being replaced
-  closeEntry(); dropUndo(); closeStart();
+  closeEntry(); dropUndo(); closeMoney();
   // ids are numbers everywhere (and end up in markup), so anything else gets a new one
   const rows = (v) => (Array.isArray(v) ? v : []).filter(obj)
     .map((r) => ({ ...r, id: Number.isFinite(r.id) ? r.id : newId() }));
   state.transactions = rows(data.transactions);
   state.openingBalance = Number(data.openingBalance) || 0;
+  state.wallets = cleanWallets(data.wallets);
+  state.lastWallet = String(data.lastWallet || '');
+  state.budgetXp = Number(data.budgetXp) || 0;
   state.budget = Number(data.budget) || 0;
   state.goal = (data.goal && data.goal.target)
     ? { name: String(data.goal.name || 'SAVINGS QUEST'), target: Number(data.goal.target) }
@@ -3793,7 +3934,7 @@ function applySave(data) {
 ============================================================ */
 const OWN_PROXY = 'https://octrovebox-proxy.nightshifter.workers.dev/?url=';  // private Cloudflare Worker
 function hasAmounts() {
-  return !!(state.transactions.length || state.openingBalance || state.budget || state.goal || state.debtBudget
+  return !!(state.transactions.length || openingTotal() || state.budget || state.goal || state.debtBudget
     || Object.keys(state.catBudgets || {}).length || (state.recurring || []).length
     || state.invest.length || state.debts.length || state.jars.length);
 }
@@ -3818,22 +3959,20 @@ function convertAmounts(rate, to) {
   const p = Math.pow(10, CURRENCIES[to].frac);
   const x = (n) => Math.round((Number(n) || 0) * rate * p) / p;
   const each = (list, ...keys) => (list || []).forEach((o) => keys.forEach((k) => { if (o[k] != null) o[k] = x(o[k]); }));
-  const xp = totalXp();
   each(state.transactions, 'amount');
   each(state.recurring, 'amount');
   each(state.invest, 'invested', 'value');
   each(state.debts, 'total', 'paid', 'min');
   each(state.jars, 'target', 'saved');
+  each(state.wallets, 'opening');
   each(state.nwHistory, 'v');
   if (state.goal) each([state.goal], 'target');
   each([state], 'openingBalance', 'budget', 'debtBudget');
   Object.keys(state.catBudgets || {}).forEach((k) => { state.catBudgets[k] = x(state.catBudgets[k]); });
-  // income counts as XP, so carry the difference over: a level never changes with the currency
-  state.bonusXp = xp - totals().income;
 }
 function switchCurrency(to, rate) {
   // anything half-typed or just deleted is still in the old currency
-  dropUndo(); closeStart();
+  dropUndo(); closeMoney();
   if (editingId != null || els.amount.value) resetForm();
   [els.budgetEditor, els.goalEditor].forEach((e) => e.classList.add('hidden'));
   ['catBudgetInput', 'jarTarget', 'farmInvested', 'farmValue', 'debtTotal', 'debtMin'].forEach((id) => { const i = memEl(id); if (i) i.value = ''; });
@@ -4014,7 +4153,7 @@ function resetAll() {
   state = { ...JSON.parse(BLANK_SAVE), ...keep, onboarded: true };
   save();
   // the screen still holds the old game: form, filters, names, skin and song
-  resetForm(); dropUndo(); closeStart();
+  resetForm(); dropUndo(); closeMoney();
   currentFilter = 'all'; catFilterVal = 'all'; monthFilterVal = 'all'; playerFilterVal = 'all';
   els.catFilter.value = 'all'; clearSearch();
   document.querySelectorAll('.filter-btn').forEach((b) => b.classList.toggle('active', b.dataset.filter === 'all'));
@@ -4184,7 +4323,7 @@ async function attemptUnlock(pin) {
       const salt = unb64(encryptedWrapper.salt);
       const rounds = clamp(Number(encryptedWrapper.it) || 150000, 100000, 5000000);
       const key = await deriveKey(pin, salt, rounds);
-      state = { ...state, ...JSON.parse(await unseal(encryptedWrapper, key)) };
+      state = { ...state, schema: 1, ...JSON.parse(await unseal(encryptedWrapper, key)) };
       cryptoKey = key; cryptoSalt = salt; cryptoRounds = rounds; encryptedWrapper = null;
       return true;
     } catch (e) { return false; }
@@ -4509,15 +4648,34 @@ els.restoreInput.addEventListener('change', (e) => {
   e.target.value = ''; // allow re-importing the same file
 });
 
-els.editStartBtn.addEventListener('click', toggleStartEditor);
-els.startSave.addEventListener('click', saveStart);
-els.startInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveStart(); });
+els.editStartBtn.addEventListener('click', openMoney);
+$('moneyClose').addEventListener('click', () => { sfx.click(); if (pot.mode === 'fix') closeMoney(); else { pot.mode = 'fix'; renderMoney(); } });
+$('moneyList').addEventListener('click', (e) => { const b = e.target.closest('.money-row'); if (b) { sfx.click(); pot.id = b.dataset.id; renderMoney(); } });
+$('fixInput').addEventListener('input', showFix);
+$('fixForm').addEventListener('submit', (e) => { e.preventDefault(); applyFix(state.transactions.length > 0); });
+$('fixOnly').addEventListener('click', () => applyFix(false));
+$('moneyTabs').addEventListener('click', (e) => { const b = e.target.closest('[data-mode]'); if (b) { sfx.click(); pot.mode = b.dataset.mode; renderMoney(); } });
+$('walletForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const name = $('walletName').value.trim().toUpperCase();
+  if (!name) { sfx.error(); return; }
+  if (pot.mode === 'name') {
+    state.wallets.find((w) => w.id === pot.id).name = name;
+    pot.mode = 'fix'; save(); renderAll(); renderMoney();
+  } else addWallet(name, parseFloat($('walletAmount').value) || 0, $('walletPart').checked);
+  e.target.reset();
+});
+$('moveForm').addEventListener('submit', (e) => { e.preventDefault(); moveMoney($('moveFrom').value, $('moveTo').value, parseFloat($('moveAmount').value)); $('moveAmount').value = ''; });
+$('walletRemove').addEventListener('click', () => {
+  if (confirm('Remove the wallet ' + walletName(pot.id) + '?\n\nIts money and entries move to ' + walletName(MAIN) + '. Your total stays the same.')) removeWallet(pot.id);
+});
+$('walletPick').addEventListener('click', (e) => { const b = e.target.closest('.wallet-btn'); if (b) { entryWallet = b.dataset.id; sfx.click(); renderWalletPick(); } });
 
 // tap a figure to flip between abbreviated (Rp1,25B) and exact display;
-// on HOME the balance also opens the starting balance
+// on HOME the balance opens MY MONEY instead
 [els.balance, els.income, els.expense].forEach((el) => {
   el.addEventListener('click', () => {
-    if (el === els.balance && document.querySelector('.screen').dataset.tab === 'home') { toggleStartEditor(); return; }
+    if (el === els.balance && document.querySelector('.screen').dataset.tab === 'home') { openMoney(); return; }
     statsExpanded = !statsExpanded; repaintStats(); sfx.click();
   });
 });
@@ -4724,6 +4882,8 @@ function finishBoot() {
   const boot = document.getElementById('boot');
   if (boot && !fxAnimate()) boot.remove();
   setTimeout(typeOracle, boot && boot.isConnected ? 1200 : 0);
+  if (levelsChanged) { save(); showToast('★ LEVELS NOW COME FROM HABITS, NOT INCOME', true); }
+  rewardBudgetMonth();
   maybeOnboard();
 }
 function init() {
@@ -4751,6 +4911,7 @@ document.addEventListener('visibilitychange', () => {
   shownDay = today;
   const added = runRecurring();
   renderAll();
+  rewardBudgetMonth();
   if (added) showToast('🔁 ' + added + ' RECURRING ENTR' + (added > 1 ? 'IES' : 'Y') + ' LOGGED');
 });
 
@@ -6581,7 +6742,7 @@ function payoffPlan(debts, budget, strategy) {
 
 /* dismiss the power-tool modals on backdrop tap or Escape */
 (function toolOverlayDismiss() {
-  const ovs = ['importOverlay', 'memOverlay', 'curOverlay'].map((id) => document.getElementById(id)).filter(Boolean);
+  const ovs = ['importOverlay', 'memOverlay', 'curOverlay', 'moneyOverlay'].map((id) => document.getElementById(id)).filter(Boolean);
   ovs.forEach((ov) => ov.addEventListener('click', (e) => { if (e.target === ov) ov.hidden = true; }));
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') ovs.forEach((ov) => { ov.hidden = true; }); });
 })();
@@ -6644,6 +6805,7 @@ function payoffPlan(debts, budget, strategy) {
     { count: () => (el('onboardOverlay').hidden ? 0 : obIdx), close: () => els.obBack.click() },
     win('curOverlay', closeCurrency),
     win('memOverlay', closeMemCard),
+    { count: () => (el('moneyOverlay').hidden ? 0 : pot.mode === 'fix' ? 1 : 2), close: () => el('moneyClose').click() },
     win('importOverlay', () => el('importClose').click()),
     win('calOverlay', () => { el('calOverlay').hidden = true; }),
     win('recapOverlay', closeRecap),
@@ -6674,7 +6836,7 @@ function payoffPlan(debts, budget, strategy) {
     sync();
   });
   const watch = new MutationObserver(sync);
-  ['lockOverlay', 'onboardOverlay', 'curOverlay', 'memOverlay', 'importOverlay', 'calOverlay', 'recapOverlay', 'entrySheet', 'deepOverlay']
+  ['lockOverlay', 'onboardOverlay', 'curOverlay', 'memOverlay', 'moneyOverlay', 'importOverlay', 'calOverlay', 'recapOverlay', 'entrySheet', 'deepOverlay']
     .forEach((id) => watch.observe(el(id), { attributes: true, attributeFilter: ['hidden'] }));
   watch.observe(screen, { attributes: true, attributeFilter: ['data-tab'] });
   document.addEventListener('click', () => setTimeout(sync, 0));   // onboarding steps, and the first tap
