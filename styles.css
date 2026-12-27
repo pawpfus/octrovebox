@@ -179,29 +179,31 @@ body {
 }
 
 /* =========================== HEADER =========================== */
+/* the title bar of the status panel */
 .hud-top {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 12px;
-  margin-bottom: 16px;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding-bottom: 10px;
+  border-bottom: 2px solid var(--panel-lt);
 }
 
 h1 {
-  font-size: clamp(16px, 5vw, 26px);
+  font-size: 12px;
   font-weight: 400;
   line-height: 1.2;
   letter-spacing: 2px;
   color: var(--ink);
-  text-shadow: 3px 3px 0 var(--shadow);
+  text-shadow: 2px 2px 0 var(--shadow);
 }
 
 /* the logo is 26x20 pixels: sizes that are multiples of that stay sharp */
 .logo-octo {
-  width: 52px;
-  height: 40px;
+  width: 26px;
+  height: 20px;
   image-rendering: -moz-crisp-edges; image-rendering: crisp-edges; image-rendering: pixelated;
-  filter: drop-shadow(3px 3px 0 var(--shadow));
+  filter: drop-shadow(2px 2px 0 var(--shadow));
   cursor: pointer;            /* pokeable — see app.js */
 }
 
@@ -2835,7 +2837,6 @@ body[data-theme] .palace-portal { padding: 6px; }   /* its banner runs edge to e
   }
 
   /* status bar: balance gets its own row, income and spent share the next */
-  .logo-octo { width: 39px; height: 30px; }
   .save-blink { top: 10px; right: 8px; padding: 4px; }
   .save-blink span { display: none; }   /* icon only, so it never covers the title */
   .hud { padding: 12px 14px; }
