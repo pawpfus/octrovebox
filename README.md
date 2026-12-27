@@ -1,8 +1,8 @@
 # 🪙 OCTROVEBOX — 8-Bit Personal Finance Tracker
 
-> Track your money like it's a retro NES adventure. Earn gold, fight the Budget Boss, complete savings quests, and keep your spending streak alive.
+> Track your money like it's a retro 8-bit adventure. Earn gold, fight the Budget Boss, complete savings quests, and keep your spending streak alive.
 
-A fully client-side personal finance tracker with a retro Nintendo 8-bit theme. No backend, no sign-up, no tracking — everything lives in your browser's `localStorage`. Built with plain HTML, CSS, and vanilla JavaScript. Zero dependencies.
+A fully client-side personal finance tracker with a retro 8-bit theme. No backend, no sign-up, no tracking — everything lives in your browser's `localStorage`. Built with plain HTML, CSS, and vanilla JavaScript. Zero dependencies.
 
 ---
 
@@ -37,6 +37,7 @@ Per-category monthly limits, each with its own small HP bar:
 Set a named savings goal and watch a golden treasure bar fill toward it:
 - Progress tracks your balance vs. the target
 - 🏆 Completing a quest fires a victory jingle and celebration toast
+- The goal also builds a city. It appears as a strip in the Savings Quest and, with the Classic skin, as the skyline behind the app: towers rise and windows light up as you get closer, and beacons switch on when you finish.
 
 ### 📜 Monthly Recap
 A "LEVEL COMPLETE" results card for the current month — earned, spent, saved, savings-rate grade (S/A/B/C/D), budget result, and top category — styled to screenshot and share.
@@ -57,19 +58,22 @@ A `🔥 X MO` counter in the HUD counts consecutive completed months you stayed 
 A pixel bar chart of the last six months, with paired green (earn) / red (spend) columns and the current month highlighted.
 
 ### 🔒 PIN lock + at-rest encryption
-An optional 4-digit app lock (set it in Options). A pixel keypad gates the app on launch and re-locks after the app has been backgrounded for a while. Setting a PIN also **encrypts your save at rest** — the whole data store is sealed with AES-GCM, keyed by a PBKDF2 hash of your PIN, using the browser's built-in WebCrypto (still **100% offline**, no libraries). On disk your entries become unreadable ciphertext, and entering the correct PIN is what decrypts them. Because of that, **a forgotten PIN means the data cannot be recovered** — so keep a backup. (On older browsers without WebCrypto it falls back to a salted-hash UI gate without encryption.)
+An optional 6-digit app lock (set it in Options; older 4-digit PINs still open). After five wrong guesses the keypad makes you wait, from 30 seconds up to an hour, and the count survives a reload. A pixel keypad gates the app on launch and re-locks after the app has been backgrounded for a while. Setting a PIN also **encrypts your save at rest** — the whole data store is sealed with AES-GCM, keyed by a slow PBKDF2 hash of your PIN (600,000 rounds), using the browser's built-in WebCrypto (still **100% offline**, no libraries). On disk your entries become unreadable ciphertext, and entering the correct PIN is what decrypts them. Because of that, **a forgotten PIN means the data cannot be recovered** — so keep a backup. (On older browsers without WebCrypto it falls back to a salted-hash UI gate without encryption.)
 
 ### 🔁 Repeat (recurring entries)
 Tick **🔁 REPEAT** when adding an entry to turn it into a recurring rule — perfect for salary, rent, or subscriptions. Octrovebox then **auto-logs it every week or month**, even catching up on any occurrences you missed while away (monthly rules clamp cleanly to short months, so a "31st" rule never skips February). View or stop your rules anytime from the **ON REPEAT** list right under the New Entry form.
 
 ### 💱 Currency & locale
-Pick your currency in Options — Rupiah, US Dollar, Euro, Pound, Yen, Rupee, Won, and many more. Every figure, chart, and input re-formats instantly with the right symbol and digit grouping for that locale.
+Pick your currency in Options — Rupiah, US Dollar, Euro, Pound, Yen, Rupee, Won, and many more. Every figure, chart, and input re-formats instantly with the right symbol and digit grouping for that locale. If you already have amounts saved, the app asks whether to **convert** them (at today's market rate, or one you type) or keep the same numbers and only swap the symbol. Skins, deeds and bounties use a sensible target for each currency.
 
 ### 🎓 First-run tour
 Brand-new players get a short pixel onboarding walkthrough — set your balance, log an entry, meet the Budget Boss — with a one-tap **LOAD SAMPLE DATA** option so you can explore a fully populated app before committing your own numbers.
 
 ### 💾 Backup reminders & versioning
 Backups carry a schema version (so future format changes import safely), and if your data is piling up and hasn't been backed up in a while, a gentle one-time reminder nudges you to export — no nagging.
+
+### 💾 Memory Card
+Options ▸ **MEMORY CARD** holds three save slots, each showing its date, level, balance and number of entries. Save, load or delete a slot in place; anything that would replace data asks first. Slots live in this browser only, so the backup file below is still the real safety copy. With a PIN set, slots are encrypted with the same key as the save, and changing or removing the PIN re-seals them.
 
 ### 💾 Backup & Restore
 Export all your data to a `.json` file you can save anywhere, and import it back later — so you can move data between devices or keep it safe before clearing your browser. (Your data lives only in this browser's `localStorage`; clearing site data deletes it, so back up first.)
@@ -93,19 +97,21 @@ Three rotating challenges on the Quest Board that **reset every Monday**, comput
 Logging several entries in quick succession builds a **combo multiplier** — a pulsing "COMBO ×N" badge with escalating chiptune blips that bursts into an "on fire" state at ×5+, rewarding focused logging sessions. The chain breaks after a short idle gap (session-only, never saved).
 
 ### 🎨 Unlockable skins
-Retro theme palettes that re-skin the whole app — Classic, Game Boy, SNES, Arcade, **Fantasy** (sky-blue & brick) and **Undersea** (abyssal navy & bioluminescent teal) unlock as your balance grows, and a secret **Midas** gold skin unlocks only after you complete every Side Quest.
+Retro theme palettes that re-skin the whole app — Classic, Handheld, 16-Bit, Arcade, **Fantasy** (sky-blue & brick) and **Undersea** (abyssal navy & bioluminescent teal) unlock as your balance grows, and a secret **Midas** gold skin unlocks only after you complete every Side Quest.
+
+Each unlockable skin also has its own pixel frame: a Handheld bezel, a rounded 16-Bit window, arcade corner brackets, Fantasy bricks, Undersea coral and Midas engraving. The drawings are in `tools/build-frames.cjs`; run `node tools/build-frames.cjs` after changing one.
 
 ### 🌈 Secret cheat
-Enter the Konami code (↑↑↓↓←→←→ B A) on a keyboard, or tap the title 8 times on mobile, to toggle rainbow mode with a coin rain.
+Enter the classic cheat code (↑↑↓↓←→←→ B A) on a keyboard, or tap the title 8 times on mobile, to toggle rainbow mode with a coin rain.
 
 ### 🌧️ Themed ambient floats
 Each zone has its own drifting ambience that changes with your active skin: **slow rain** in Neon City, **snow** on the Frozen Peak, **fish** swimming through Kraken Deep, and twinkling **motes** tinted to each other biome (green pollen in the meadow, crystal sparks in the cave, gold fairy-dust in the dunes, stardust in the cosmos). They never block clicks, and they respect your "reduced motion" setting.
 
 ### 🎶 Chiptune jukebox
-Looping 8-bit tracks generated live with the Web Audio API (no audio files) — **one original theme per skin, locked behind that skin**. The MUSIC button cycles OFF → Classic → Game Boy → SNES → Arcade → Fantasy → Undersea → Midas, **skipping any track whose skin you haven't unlocked yet** (Classic is always free). Every track is an original chiptune tune written to match its skin's mood (heroic NES march, lo-fi handheld, lush 16-bit pads, neon arcade pulse, storybook-platformer romp, deep-water mystery, regal golden fanfare), and selecting any unlocked skin auto-plays its theme while music is on.
+Looping 8-bit tracks generated live with the Web Audio API (no audio files) — **one original theme per skin, locked behind that skin**. The MUSIC button cycles OFF → Classic → Handheld → 16-Bit → Arcade → Fantasy → Undersea → Midas, **skipping any track whose skin you haven't unlocked yet** (Classic is always free). Every track is an original chiptune tune written to match its skin's mood (heroic 8-bit march, lo-fi handheld, lush 16-bit pads, neon arcade pulse, storybook-platformer romp, deep-water mystery, regal golden fanfare), and selecting any unlocked skin auto-plays its theme while music is on.
 
 ### 🗺️ World zones
-Every skin is paired with a biome, and **your active skin decides which realm you stand in** — picking a skin in the Vault switches the palette, the world behind the app, and the theme music all at once: **🏙️ NEON CITY (Classic) · 🌱 GREEN MEADOW (Game Boy) · 💎 CRYSTAL CAVE (SNES) · 🏔️ FROZEN PEAK (Arcade) · 🏜️ GOLDEN DUNES (Fantasy) · 🐙 KRAKEN DEEP (Undersea) · 🌌 THE COSMOS (Midas)**. Each biome carries its own pixel scenery (trees, mushrooms, crystals, snow peaks, a bubbling kraken, a ringed planet). Skins unlock as your balance grows (Midas only after completing *every* deed). The starfield is the reward: stars are dim in the city and grow brighter in each later realm, blazing in full only once you don the Midas skin and ascend to THE COSMOS.
+Every skin is paired with a biome, and **your active skin decides which realm you stand in** — picking a skin in the Vault switches the palette, the world behind the app, and the theme music all at once: **🏙️ NEON CITY (Classic) · 🌱 GREEN MEADOW (Handheld) · 💎 CRYSTAL CAVE (16-Bit) · 🏔️ FROZEN PEAK (Arcade) · 🏜️ GOLDEN DUNES (Fantasy) · 🐙 KRAKEN DEEP (Undersea) · 🌌 THE COSMOS (Midas)**. Each biome carries its own pixel scenery (trees, mushrooms, crystals, snow peaks, a bubbling kraken, a ringed planet). Skins unlock as your balance grows (Midas only after completing *every* deed). The starfield is the reward: stars are dim in the city and grow brighter in each later realm, blazing in full only once you don the Midas skin and ascend to THE COSMOS.
 
 ### 🌧️ Budget-driven weather
 The sky reacts to your Budget Boss. Stay healthy and it's **clear**; as you approach the limit it **clouds over**, then **rains** in the danger zone, and breaks into a **lightning storm** once you blow the budget — wordless, ambient feedback on how the month is going (respects reduced-motion).
@@ -170,12 +176,13 @@ coin-quest/
 ├── app.js                 # all logic (state, persistence, rendering, sound)
 ├── manifest.webmanifest   # PWA manifest (name, icons, theme)
 ├── sw.js                  # service worker (offline app-shell cache)
-├── icon-192.png           # app icons
+├── logo.png               # in-app logo (octopus in a treasure chest)
+├── icon-192.png           # app icons; all drawn by tools/build-icons.cjs
 ├── icon-512.png
 ├── apple-touch-icon.png
 ├── favicon-32.png
 ├── build.ps1              # inlines CSS/JS into dist/coin-quest.html
-├── generate-icons.ps1     # regenerates the app icons
+├── tools/build-icons.cjs  # regenerates the app icons and logo
 ├── README.md
 └── LICENSE
 ```
@@ -191,7 +198,7 @@ coin-quest/
 
 ## 🎨 Design notes
 
-The theme leans into a real NES aesthetic rather than a generic "dashboard" look: a deep navy void background, candy-bright accents, chunky beveled "sprite" panels with hard pixel shadows, animated scanlines and a CRT vignette overlay, and a bobbing pixel title.
+The theme leans into a real 8-bit console aesthetic rather than a generic "dashboard" look: a deep navy void background, candy-bright accents, chunky beveled "sprite" panels with hard pixel shadows, animated scanlines and a CRT vignette overlay, and a bobbing pixel title.
 
 ---
 

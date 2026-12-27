@@ -2,7 +2,7 @@
    Network-first means the latest deployed version always wins when online,
    while the cached app shell keeps it working offline.
    Bump CACHE when you change any shell asset. */
-const CACHE = 'octrovebox-v206';
+const CACHE = 'octrovebox-v210';
 const ASSETS = [
   './',
   './index.html',
@@ -13,6 +13,7 @@ const ASSETS = [
   './fonts/press-start-2p-latin.woff2',
   './fonts/vt323-latin.woff2',
   './fonts/octro-pixels.woff2',
+  './logo.png',
   './icon-192.png',
   './icon-512.png',
   './icon-maskable-192.png',

@@ -14,27 +14,27 @@
   <title>OCTROVEBOX — 8-Bit Finance Tracker</title>
 
   <!-- PWA: installable app -->
-  <link rel="manifest" href="manifest.webmanifest?v=109" />
+  <link rel="manifest" href="manifest.webmanifest?v=112" />
   <meta name="theme-color" content="#0b0b1f" />
   <meta name="description"
-    content="Track your money like a retro NES adventure. Earn gold, fight the Budget Boss, and complete savings quests." />
+    content="Track your money like a retro 8-bit adventure. Earn gold, fight the Budget Boss, and complete savings quests." />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Octrovebox" />
-  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=72" />
-  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=72" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=73" />
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=73" />
   <link rel="preload" href="fonts/press-start-2p-latin.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="fonts/vt323-latin.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="fonts/octro-pixels.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="styles.css?v=196" />
+  <link rel="stylesheet" href="styles.css?v=200" />
 </head>
 
 <body>
   <!-- power-on screen: once per session, tap to skip. The fade-out is pure CSS,
        so it always clears by itself even if the script fails to load. -->
   <div class="boot" id="boot" aria-hidden="true">
-    <img src="icon-192.png?v=72" alt="" />
+    <img src="logo.png?v=1" alt="" />
     <span class="boot-name">OCTROVEBOX</span>
     <span class="boot-bar"><i></i></span>
     <span class="boot-msg">CHECKING MEMORY CARD</span>
@@ -55,7 +55,7 @@
   </div>
 
   <!-- world-zone biome ground (behind the starfield) -->
-  <div class="zone-layer" id="zoneLayer" aria-hidden="true"></div>
+  <div class="zone-layer" id="zoneLayer" aria-hidden="true"><canvas class="city-bg" id="cityBg"></canvas></div>
 
   <!-- parallax starfield (behind everything) -->
   <canvas class="stars" id="stars"></canvas>
@@ -78,7 +78,7 @@
   <div class="screen" data-tab="home">
     <!-- ===== HEADER ===== -->
     <header class="hud-top">
-      <img class="logo-octo" id="logoOcto" src="icon-192.png?v=72" alt="" aria-hidden="true" />
+      <img class="logo-octo" id="logoOcto" src="logo.png?v=1" alt="" aria-hidden="true" />
       <h1>OCTROVEBOX</h1>
     </header>
 
@@ -322,6 +322,9 @@
         </div>
       </div>
 
+      <!-- a small view of the city that grows with this goal -->
+      <canvas class="city-strip" id="cityStrip" role="img" hidden></canvas>
+
       <div class="guild-coop" id="goalCoop" hidden></div>
 
       <div class="editor hidden" id="goalEditor">
@@ -406,7 +409,7 @@
     <section class="panel palace-portal" data-screen="more">
       <button type="button" class="palace-enter" id="palaceEnter">
         <span class="pe-orb" aria-hidden="true">
-          <img class="pe-octo" src="icon-192.png?v=72" alt="" />
+          <img class="pe-octo" src="logo.png?v=1" alt="" />
           <span class="pe-ring r1"></span>
           <span class="pe-ring r2"></span>
         </span>
@@ -531,12 +534,10 @@
         </label>
         <div class="foot-actions">
           <button class="io-btn" id="recapBtn">📜 RECAP</button>
-          <button class="io-btn" id="backupBtn">💾 BACKUP</button>
-          <button class="io-btn" id="restoreBtn">📂 RESTORE</button>
+          <button class="io-btn" id="memBtn">💾 MEMORY CARD</button>
           <button class="io-btn" id="openImport">📥 IMPORT CSV</button>
           <button class="export-btn" id="exportBtn">⎙ EXPORT PDF</button>
           <button class="danger-btn" id="resetBtn">↺ ERASE SAVE FILE</button>
-          <input type="file" id="restoreInput" accept="application/json,.json" hidden />
         </div>
         <div class="pin-actions">
           <button class="io-btn" id="pinSetBtn">🔒 SET PIN LOCK</button>
@@ -562,7 +563,7 @@
       <span class="tab-ico" aria-hidden="true"><svg class="pix-ico" viewBox="0 0 16 16" shape-rendering="crispEdges"><rect x="7" y="1" width="2" height="1" fill="#1c1636"/><rect x="6" y="2" width="1" height="1" fill="#1c1636"/><rect x="7" y="2" width="1" height="1" fill="#cfd6e6"/><rect x="8" y="2" width="1" height="1" fill="#8f98b0"/><rect x="9" y="2" width="1" height="1" fill="#1c1636"/><rect x="6" y="3" width="1" height="1" fill="#1c1636"/><rect x="7" y="3" width="1" height="1" fill="#cfd6e6"/><rect x="8" y="3" width="1" height="1" fill="#8f98b0"/><rect x="9" y="3" width="1" height="1" fill="#1c1636"/><rect x="6" y="4" width="1" height="1" fill="#1c1636"/><rect x="7" y="4" width="1" height="1" fill="#cfd6e6"/><rect x="8" y="4" width="1" height="1" fill="#8f98b0"/><rect x="9" y="4" width="1" height="1" fill="#1c1636"/><rect x="6" y="5" width="1" height="1" fill="#1c1636"/><rect x="7" y="5" width="1" height="1" fill="#cfd6e6"/><rect x="8" y="5" width="1" height="1" fill="#8f98b0"/><rect x="9" y="5" width="1" height="1" fill="#1c1636"/><rect x="6" y="6" width="1" height="1" fill="#1c1636"/><rect x="7" y="6" width="1" height="1" fill="#cfd6e6"/><rect x="8" y="6" width="1" height="1" fill="#8f98b0"/><rect x="9" y="6" width="1" height="1" fill="#1c1636"/><rect x="6" y="7" width="1" height="1" fill="#1c1636"/><rect x="7" y="7" width="1" height="1" fill="#cfd6e6"/><rect x="8" y="7" width="1" height="1" fill="#8f98b0"/><rect x="9" y="7" width="1" height="1" fill="#1c1636"/><rect x="6" y="8" width="1" height="1" fill="#1c1636"/><rect x="7" y="8" width="1" height="1" fill="#cfd6e6"/><rect x="8" y="8" width="1" height="1" fill="#8f98b0"/><rect x="9" y="8" width="1" height="1" fill="#1c1636"/><rect x="6" y="9" width="1" height="1" fill="#1c1636"/><rect x="7" y="9" width="1" height="1" fill="#cfd6e6"/><rect x="8" y="9" width="1" height="1" fill="#8f98b0"/><rect x="9" y="9" width="1" height="1" fill="#1c1636"/><rect x="3" y="10" width="1" height="1" fill="#1c1636"/><rect x="4" y="10" width="8" height="1" fill="#ffd23f"/><rect x="12" y="10" width="1" height="1" fill="#1c1636"/><rect x="4" y="11" width="8" height="1" fill="#c9872a"/><rect x="6" y="12" width="1" height="1" fill="#1c1636"/><rect x="7" y="12" width="2" height="1" fill="#8a5a2b"/><rect x="9" y="12" width="1" height="1" fill="#1c1636"/><rect x="6" y="13" width="1" height="1" fill="#1c1636"/><rect x="7" y="13" width="2" height="1" fill="#8a5a2b"/><rect x="9" y="13" width="1" height="1" fill="#1c1636"/><rect x="6" y="14" width="1" height="1" fill="#1c1636"/><rect x="7" y="14" width="2" height="1" fill="#8a5a2b"/><rect x="9" y="14" width="1" height="1" fill="#1c1636"/><rect x="6" y="15" width="1" height="1" fill="#1c1636"/><rect x="7" y="15" width="2" height="1" fill="#ffd23f"/><rect x="9" y="15" width="1" height="1" fill="#1c1636"/></svg></span><span class="tab-lbl">QUESTS</span>
     </button>
     <button type="button" class="tab-btn" data-tab="more">
-      <img class="tab-ico tab-octo" src="icon-192.png?v=72" alt="" aria-hidden="true" /><span class="tab-lbl">MORE</span>
+      <img class="tab-ico tab-octo" src="logo.png?v=1" alt="" aria-hidden="true" /><span class="tab-lbl">MORE</span>
     </button>
   </nav>
 
@@ -570,6 +571,42 @@
   <div class="print-report" id="printReport" aria-hidden="true"></div>
 
   <!-- ===== CSV / STATEMENT IMPORT overlay ===== -->
+  <!-- ===== MEMORY CARD — save slots + backup file ===== -->
+  <div class="tool-overlay" id="memOverlay" hidden>
+    <div class="tool-card" role="dialog" aria-modal="true" aria-labelledby="memTitle">
+      <button type="button" class="tool-close" id="memClose" aria-label="Close">✕</button>
+      <h2 class="tool-title" id="memTitle">💾 MEMORY CARD</h2>
+      <p class="tool-sub">Save everything to a slot, and load it back whenever you need it.</p>
+      <div class="mem-slots" id="memSlots"></div>
+      <div class="mem-file">
+        <h3 class="tool-title">📂 BACKUP FILE</h3>
+        <p class="tool-sub">Slots live in this browser. If you clear its data or lose this device, they are lost too. A file you keep somewhere else is your real backup.</p>
+        <div class="mem-acts">
+          <button type="button" class="mem-btn" id="backupBtn">SAVE TO FILE</button>
+          <button type="button" class="mem-btn" id="restoreBtn">LOAD FROM FILE</button>
+        </div>
+        <p class="mem-last" id="memLast"></p>
+        <input type="file" id="restoreInput" accept="application/json,.json" hidden />
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== CHANGE CURRENCY — convert amounts or only swap the symbol ===== -->
+  <div class="tool-overlay" id="curOverlay" hidden>
+    <div class="tool-card" role="dialog" aria-modal="true" aria-labelledby="curTitle">
+      <button type="button" class="tool-close" id="curClose" aria-label="Close">✕</button>
+      <h2 class="tool-title" id="curTitle">💱 CHANGE CURRENCY</h2>
+      <p class="tool-sub" id="curSub"></p>
+      <label class="cur-rate"><span id="curFrom"></span><input type="number" id="curRate" inputmode="decimal" min="0" step="any" /><span id="curTo"></span></label>
+      <p class="tool-sub cur-note" id="curNote" aria-live="polite"></p>
+      <p class="cur-preview" id="curPreview"></p>
+      <button type="button" class="mem-btn main" id="curConvert">CONVERT AMOUNTS</button>
+      <p class="tool-sub">Uses this one rate for every entry, old ones too. Amounts are rounded, so save to a Memory Card slot first if you may want to go back.</p>
+      <button type="button" class="mem-btn" id="curKeep">KEEP THE SAME NUMBERS</button>
+      <p class="tool-sub">Only the symbol changes. Use this if the wrong currency was set from the start.</p>
+    </div>
+  </div>
+
   <div class="tool-overlay" id="importOverlay" hidden>
     <div class="tool-card import-card">
       <button type="button" class="tool-close" id="importClose">✕</button>
@@ -639,7 +676,6 @@
       <div class="lock-title">OCTROVEBOX</div>
       <div class="lock-sub" id="lockSub">ENTER PIN</div>
       <div class="lock-dots" id="lockDots">
-        <span class="lock-dot"></span><span class="lock-dot"></span><span class="lock-dot"></span><span class="lock-dot"></span>
       </div>
       <div class="lock-pad" id="lockPad">
         <button type="button" data-k="1">1</button>
@@ -732,7 +768,7 @@
         </div>
       </section>
 
-      <!-- FLOOR 2 — Investment Floor (Harvest-Moon farm) -->
+      <!-- FLOOR 2 — Investment Floor (farm) -->
       <section class="deep-floor" id="floorInvest" hidden>
         <div class="farm-panel">
           <p class="farm-sub">Plant your <b>real</b> holdings. The greener your gains, the lusher the farm grows. 🌾</p>
@@ -796,7 +832,7 @@
     </div>
   </div>
 
-  <script src="app.js?v=188"></script>
+  <script src="app.js?v=192"></script>
 </body>
 
 </html>

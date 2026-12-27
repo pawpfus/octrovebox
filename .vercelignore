@@ -2,7 +2,6 @@
 .claude/
 dist/
 build.ps1
-generate-icons.ps1
 wrangler.toml
 cloudflare-worker.js
 PROXY-SETUP.md

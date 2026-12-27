@@ -5,6 +5,7 @@
 
 const STORE_KEY = 'coinQuest.v1';
 const BACKUP_KEY = 'coinQuest.v1.bak';   // rolling last-known-good copy, for recovery
+const SLOTS_KEY = 'coinQuest.slots';     // memory card: [slot|null ×3], sealed with the PIN when one is set
 const SCHEMA = 3;               // data schema version (bump when the save shape changes)
 
 const CATEGORIES = {
@@ -212,11 +213,12 @@ let state = {
   lastChest: null,      // YYYY-MM-DD of last daily-chest open
   chestStreak: 0,       // consecutive days opening the chest
   bonusXp: 0,           // XP earned by *playing* (logging, chests, quests) — added on top of income
-  rainbow: false,       // konami-code rainbow mode
+  rainbow: false,       // cheat-code rainbow mode
   bounties: null,       // { week:'YYYY-MM-DD'(Monday), done:[ids] } — weekly bounty progress
   bountyStreak: 0,      // weeks where all bounties were cleared
   bountyClaimed: '',    // week key already celebrated as complete
   pinHash: null,        // hash of the app-lock PIN (null = no lock)
+  pinLen: 0,            // digits in that PIN (0 = an older 4-digit one)
   schema: SCHEMA,       // data schema version (for backups / migrations)
   currency: 'IDR',      // active currency code (see CURRENCIES)
   recurring: [],        // auto-pilot templates: { id, type, desc, amount, category, freq, nextDue, lastRun }
@@ -229,7 +231,7 @@ let state = {
   guild: { on: false, active: 'p1', names: { p1: 'PLAYER 1', p2: 'PLAYER 2' } },
   // BOT LAB — last paper-trading config (real market data, no real orders)
   bots: { market: 'gold', coin: 'GC=F', strat: 'sma', range: 365 },
-  // INVESTMENT FLOOR — manual portfolio (Harvest-Moon farm): { id, name, kind, invested, value }
+  // INVESTMENT FLOOR — manual portfolio (farm): { id, name, kind, invested, value }
   invest: [],
   // DEBT DUNGEON — debts as monsters: { id, name, kind, total, paid, apr, min }
   debts: [],
@@ -379,21 +381,35 @@ let cryptoKey = null;          // derived AES-GCM key (set once a PIN is active)
 let cryptoSalt = null;         // Uint8Array salt paired with the key
 let encryptedWrapper = null;   // parsed { enc } blob from disk, awaiting the PIN
 let saveChain = Promise.resolve();
-const b64 = (bytes) => btoa(String.fromCharCode.apply(null, bytes));
+// chunked: spreading a whole save into one call overflows the stack on big ledgers
+const b64 = (bytes) => {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+  return btoa(s);
+};
 const unb64 = (str) => Uint8Array.from(atob(str), (ch) => ch.charCodeAt(0));
 
-async function deriveKey(pin, saltBytes) {
+const KDF_ROUNDS = 600000;     // new PINs; saves without an `it` field used 150000
+let cryptoRounds = KDF_ROUNDS; // what the active key was made with
+async function deriveKey(pin, saltBytes, rounds = KDF_ROUNDS) {
   const base = await crypto.subtle.importKey('raw', new TextEncoder().encode('octrovebox:' + pin), 'PBKDF2', false, ['deriveKey']);
   return crypto.subtle.deriveKey(
-    { name: 'PBKDF2', salt: saltBytes, iterations: 150000, hash: 'SHA-256' },
+    { name: 'PBKDF2', salt: saltBytes, iterations: rounds, hash: 'SHA-256' },
     base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']
   );
 }
-async function encryptAndStore(plaintext) {
+async function seal(plaintext, key, salt) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ctBuf = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, cryptoKey, new TextEncoder().encode(plaintext));
-  const wrapper = { v: 1, enc: 'aesgcm', salt: b64(cryptoSalt), iv: b64(iv), ct: b64(new Uint8Array(ctBuf)) };
-  writeStore(JSON.stringify(wrapper));
+  const ctBuf = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(plaintext));
+  return { v: 1, enc: 'aesgcm', salt: b64(salt), iv: b64(iv), ct: b64(new Uint8Array(ctBuf)) };
+}
+async function unseal(wrapper, key) {
+  const buf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(wrapper.iv) }, key, unb64(wrapper.ct));
+  return new TextDecoder().decode(buf);
+}
+async function encryptAndStore(plaintext) {
+  const box = await seal(plaintext, cryptoKey, cryptoSalt);
+  writeStore(JSON.stringify({ ...box, it: cryptoRounds, len: pinLen() }));
 }
 
 // Durable write: keep the previous good copy as a rollback point, and surface
@@ -448,6 +464,60 @@ function save() {
   saveChain = saveChain.then(() => encryptAndStore(snapshot)).catch(() => {});
 }
 
+/* ---------------- memory card (save slots) ----------------
+   A slot is { meta, data }, or that same object sealed with the PIN key. The
+   whole card is one localStorage value, so re-sealing it is all-or-nothing. */
+const SLOT_COUNT = 3;
+function readSlots() {
+  let list = null;
+  try { list = JSON.parse(localStorage.getItem(SLOTS_KEY)); } catch (e) {}
+  return Array.from({ length: SLOT_COUNT }, (_, i) => (Array.isArray(list) && list[i]) || null);
+}
+// Slots must never crowd out the live save, so a write only stands if there is
+// still room for the save to grow; otherwise the old card is put back.
+function writeSlots(list) {
+  if (!list.some(Boolean)) { localStorage.removeItem(SLOTS_KEY); return true; }
+  const prev = localStorage.getItem(SLOTS_KEY), probe = SLOTS_KEY + '.room';
+  try {
+    localStorage.setItem(SLOTS_KEY, JSON.stringify(list));
+    localStorage.setItem(probe, 'x'.repeat((localStorage.getItem(STORE_KEY) || '').length + 100000));
+    localStorage.removeItem(probe);
+    return true;
+  } catch (e) {
+    localStorage.removeItem(probe);
+    localStorage.removeItem(SLOTS_KEY);
+    if (prev != null) localStorage.setItem(SLOTS_KEY, prev);
+    return false;
+  }
+}
+// → null (empty) · { meta, data } · { locked: true } when it can't be read
+async function openSlot(slot, key) {
+  if (!slot) return null;
+  try {
+    const o = slot.enc ? JSON.parse(await unseal(slot, key)) : slot;
+    return o && o.data && Array.isArray(o.data.transactions) ? o : { locked: true };
+  } catch (e) { return { locked: true }; }
+}
+// Move every slot to a new PIN key (or to plain text when key is null). Returns
+// false, with nothing changed, if there isn't room.
+async function resealSlots(key, salt) {
+  const list = readSlots();
+  if (!list.some(Boolean)) return true;
+  const out = [];
+  for (const slot of list) {
+    const o = await openSlot(slot, cryptoKey);
+    out.push(!o || o.locked ? slot : key ? await seal(JSON.stringify(o), key, salt) : o);
+  }
+  return writeSlots(out);
+}
+// what goes into a slot or a backup file: everything except the PIN's own hash
+function saveData() {
+  const data = { ...state, schema: SCHEMA };
+  delete data.pinHash;
+  delete data.pinLen;
+  return data;
+}
+
 /* ============================================================
    HELPERS
 ============================================================ */
@@ -474,8 +544,22 @@ const CURRENCIES = {
   NGN: { symbol: '₦',   locale: 'en-NG', frac: 0, name: 'NIGERIAN NAIRA' },
 };
 const cur = () => CURRENCIES[state.currency] || CURRENCIES.IDR;
-const fmt = (n) => {
-  const c = cur();
+// Roughly what Rp1 million buys, as a tidy number in each currency (never above the
+// Dec 2026 rate, so converting from rupiah doesn't lock a skin again). Skins, deeds
+// and the BIG MOVE bounty are all set in multiples of this.
+const MILESTONE = {
+  IDR: 1000000, USD: 50, EUR: 50, GBP: 40, JPY: 8000, INR: 5000, CNY: 360, KRW: 72000, SGD: 70,
+  MYR: 200, PHP: 3200, THB: 1800, VND: 1400000, AUD: 80, CAD: 72, BRL: 300, ZAR: 960, NGN: 72000,
+};
+const goalAmt = (x) => x * (MILESTONE[state.currency] || MILESTONE.IDR);
+// short label for it: Rp50jt, $2.5K, ₩3.6M
+function goalLabel(x) {
+  const c = cur(), n = goalAmt(x), idr = c === CURRENCIES.IDR;
+  const [div, unit] = n >= 1e6 ? [1e6, idr ? 'jt' : 'M'] : n >= 1000 ? [1000, 'K'] : [1, ''];
+  return c.symbol + (n / div).toLocaleString(c.locale, { maximumFractionDigits: 2 }) + unit;
+}
+const fmt = (n) => fmtIn(n, cur());
+const fmtIn = (n, c) => {
   const neg = n < 0;
   const v = Math.abs(n).toLocaleString(c.locale, { minimumFractionDigits: 0, maximumFractionDigits: c.frac });
   return (neg ? '-' + c.symbol : c.symbol) + v;
@@ -497,7 +581,7 @@ function levelFor(income) {
 }
 // XP = lifetime income PLUS bonus XP earned by *playing* (logging, chests, quests…).
 // Income still counts, so existing players keep their level — actions now also push it.
-function totalXp() { return Math.max(0, totals().income) + (state.bonusXp || 0); }
+function totalXp() { return Math.max(0, totals().income + (state.bonusXp || 0)); }
 // silent XP bump + floating "+N XP" — the following renderStats handles any level-up
 function addXp(amount) {
   if (!(amount > 0)) return;
@@ -851,6 +935,82 @@ function renderBudget() {
 
 /* ---------------- SAVINGS QUEST ---------------- */
 // co-op savings: show each partner's net contribution under the quest bar
+/* ---------------- the city that savings build ----------------
+   Every building has a fixed plot, so progress only makes it taller and lights
+   more windows; nothing is reshuffled. Drawn once per change on a tiny canvas
+   (one pixel per cell) and scaled up by CSS, so it costs nothing at rest. */
+const skyline = (() => {
+  const rnd = (a, b, c) => {
+    let n = Math.imul(a, 374761393) ^ Math.imul(b + 1, 668265263) ^ Math.imul(c + 1, 1274126177);
+    n = Math.imul(n ^ (n >>> 13), 1103515245); n ^= n >>> 16;
+    return (n >>> 0) / 4294967296;
+  };
+  const LAYERS = [
+    { id: 11, w: 7, dw: 6, gap: 2, top: 1, fill: 'back', lit: false },
+    { id: 29, w: 6, dw: 5, gap: 4, top: .8, fill: 'front', lit: true },
+  ];
+  function draw(cv, cell, rows, p, pal, fit) {
+    const cols = Math.ceil((fit ? cv.clientWidth : window.innerWidth) / cell);
+    if (!cols || !rows) return;
+    cv.width = cols; cv.height = rows;
+    if (!fit) { cv.style.width = cols * cell + 'px'; cv.style.height = rows * cell + 'px'; }
+    const g = cv.getContext('2d');
+    const ground = Math.max(2, Math.round(rows * .18)), sky = rows - ground - 1;
+    const box = (c, x, y, w, h) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+    const tower = (L, i, x, w) => {
+      const h = rnd(L.id, i, 1), house = 3 + Math.floor(rnd(L.id, i, 2) * 3);
+      const full = Math.max(house, sky * L.top * (.3 + .7 * h));
+      const grow = clamp((p - rnd(L.id, i, 3) * .5) / .5, 0, 1);     // each one starts at its own moment
+      const tall = Math.min(sky, Math.round(house + (full - house) * grow)), y = rows - ground - tall;
+      box(pal[L.fill], x, y, w, tall);
+      if (tall <= house + 1) box(pal[L.fill], x + 1, y - 1, w - 2, 1);                       // little roof
+      else if (h > .7 && y > 3) box(pal[L.fill], x + (w >> 1), y - 3, 1, 3);                  // mast
+      if (p >= 1 && h > .7 && y > 3) box(pal.beacon, x + (w >> 1), y - 3, 1, 1);
+      if (!L.lit) return;
+      for (let wy = tall - 2; wy >= 1; wy -= 2) for (let wx = 1; wx < w - 1; wx += 2) {
+        box(rnd(i * 97 + wx, wy, 5) < .12 + .58 * p ? pal.lit : pal.dark, x + wx, y + tall - 1 - wy, 1, 1);
+      }
+    };
+    for (const L of LAYERS) {
+      // plots run outwards from the middle, so resizing only adds or drops the ends
+      const mid = cols >> 1;
+      for (let x = mid, i = 0; x < cols; i++) { const w = L.w + Math.floor(rnd(L.id, i, 0) * L.dw); tower(L, i, x, w); x += w + Math.floor(rnd(L.id, i, 4) * L.gap); }
+      for (let x = mid, i = -1; x > 0; i--) { const w = L.w + Math.floor(rnd(L.id, i, 0) * L.dw); x -= w + Math.floor(rnd(L.id, i, 4) * L.gap); tower(L, i, x, w); }
+    }
+    box(pal.ground, 0, rows - ground, cols, ground);
+  }
+
+  const bg = document.getElementById('cityBg'), strip = document.getElementById('cityStrip');
+  let shown = null, target = 0, timer = 0;
+  function paint() {
+    if (shown == null) return;
+    if (bg) draw(bg, 4, Math.round(window.innerHeight * .42 / 4), shown,
+      { back: '#1a1a3c', front: '#2a2a55', ground: '#12122c', lit: '#8a7748', dark: '#222248', beacon: '#ffd23f' });
+    if (strip && !strip.hidden) {
+      const v = getComputedStyle(document.body), c = (n) => v.getPropertyValue(n).trim();
+      draw(strip, 3, 20, shown, { back: c('--panel'), front: c('--panel-lt'), ground: c('--shadow'), lit: c('--gold'), dark: c('--bg-2'), beacon: c('--gold') }, true);
+    }
+  }
+  function step() {
+    const d = target - shown;
+    shown = Math.abs(d) < .02 ? target : shown + d * .25;
+    paint();
+    timer = shown === target ? 0 : setTimeout(step, 90);      // a few chunky frames, like a sprite
+  }
+  window.addEventListener('resize', paint);
+  if (strip && window.ResizeObserver) new ResizeObserver(paint).observe(strip);   // also fires when its tab opens
+  return {
+    paint,
+    set(p, hasGoal) {
+      target = clamp(p, 0, 1);
+      if (strip) { strip.hidden = !hasGoal; strip.setAttribute('aria-label', 'City ' + Math.floor(target * 100) + '% built'); }
+      if (shown == null || !fxAnimate()) shown = target;      // first paint is already built
+      if (timer) return;
+      if (shown === target) paint(); else step();
+    },
+  };
+})();
+
 function renderGoalCoop(active) {
   if (!els.goalCoop) return;
   if (!active || !guildOn()) { els.goalCoop.hidden = true; els.goalCoop.innerHTML = ''; return; }
@@ -872,6 +1032,7 @@ function renderGoal() {
     els.goalFill.style.width = '0%';
     els.goalText.className = 'bar-text';
     els.goalText.textContent = 'SET A SAVINGS GOAL TO BEGIN';
+    skyline.set(0, false);
     renderGoalCoop(false);
     return;
   }
@@ -882,6 +1043,7 @@ function renderGoal() {
   const done = saved >= target;
 
   els.goalFill.style.width = barW(pct);
+  skyline.set(pct / 100, true);
   els.goalName.textContent = (guildOn() ? '⚔ ' : '') + state.goal.name;
   els.goalPanel.classList.toggle('complete', done);
   renderGoalCoop(true);
@@ -1911,11 +2073,11 @@ const CHALLENGES = [
   { id: 'diverse5', icon: '🌈', name: 'WELL-ROUNDED',    desc: 'Spend in 5 categories',    check: () => ({ cur: Math.min(new Set(state.transactions.filter((t) => t.type === 'expense').map((t) => t.category)).size, 5), goal: 5 }) },
   { id: 'months3',  icon: '🗓️', name: 'CONSISTENT',      desc: 'Track across 3 months',    check: () => ({ cur: Math.min(distinctMonths(), 3), goal: 3 }) },
   { id: 'saver20',  icon: '📈', name: 'DISCIPLINED',     desc: 'Reach a 20% savings rate', check: () => { const { income, expense } = totals(); const r = income > 0 ? (income - expense) / income : 0; return { cur: clamp(Math.round(r * 100), 0, 20), goal: 20 }; } },
-  { id: 'earn1m',   icon: '💰', name: 'BIG EARNER',      desc: 'Earn Rp10jt total',        check: () => ({ cur: Math.min(totals().income, 10000000), goal: 10000000 }) },
-  { id: 'save5',    icon: '🥚', name: 'NEST EGG',        desc: 'Reach a Rp5jt balance',    check: () => ({ cur: Math.min(Math.max(0, totals().balance), 5000000), goal: 5000000 }) },
+  { id: 'earn1m',   icon: '💰', name: 'BIG EARNER',      get desc() { return 'Earn ' + goalLabel(10) + ' total'; }, check: () => ({ cur: Math.min(totals().income, goalAmt(10)), goal: goalAmt(10) }) },
+  { id: 'save5',    icon: '🥚', name: 'NEST EGG',        get desc() { return 'Reach a ' + goalLabel(5) + ' balance'; }, check: () => ({ cur: clamp(totals().balance, 0, goalAmt(5)), goal: goalAmt(5) }) },
   { id: 'streak3',  icon: '🔥', name: 'ON A ROLL',       desc: '3-month budget streak',    check: () => ({ cur: Math.min(streakMonths(), 3), goal: 3 }) },
   { id: 'chest7',   icon: '🎁', name: 'DAILY HABIT',     desc: '7-day chest streak',       check: () => ({ cur: Math.min(state.chestStreak || 0, 7), goal: 7 }) },
-  { id: 'wealth50', icon: '👑', name: 'WEALTHY',         desc: 'Reach a Rp50jt balance',   check: () => ({ cur: Math.min(Math.max(0, totals().balance), 50000000), goal: 50000000 }) },
+  { id: 'wealth50', icon: '👑', name: 'WEALTHY',         get desc() { return 'Reach a ' + goalLabel(50) + ' balance'; }, check: () => ({ cur: clamp(totals().balance, 0, goalAmt(50)), goal: goalAmt(50) }) },
   { id: 'quest',    icon: '⭐', name: 'DREAM ACHIEVED',  desc: 'Complete a savings quest', check: () => ({ cur: (state.goal && totals().balance >= state.goal.target) ? 1 : 0, goal: 1 }) },
 ];
 
@@ -2065,22 +2227,20 @@ function openChest() {
 }
 
 /* ---------------- UNLOCKABLE THEMES ---------------- */
-// Each theme unlocks either by level (lv) or by a milestone (req + reqLabel).
+// Each theme unlocks by level (lv), by balance (bal, see MILESTONE) or by a rule (req + reqLabel).
 const THEMES = [
   { id: 'default', name: 'CLASSIC',  lv: 1, sw: ['#0b0b1f', '#ffd23f'] },
-  { id: 'gameboy', name: 'GAME BOY', req: () => totals().balance >= 50000000,  reqLabel: 'BAL $50M',  sw: ['#0f380f', '#9bbc0f'] },
-  { id: 'snes',    name: 'SNES',     req: () => totals().balance >= 75000000,  reqLabel: 'BAL $75M',  sw: ['#211a3a', '#b6a6ff'] },
-  { id: 'arcade',  name: 'ARCADE',   req: () => totals().balance >= 100000000, reqLabel: 'BAL $100M', sw: ['#05050a', '#ff2fd0'] },
-  { id: 'mario',   name: 'FANTASY',  req: () => totals().balance >= 125000000, reqLabel: 'BAL $125M', sw: ['#5c94fc', '#e52521'] },
-  { id: 'undersea', name: 'UNDERSEA', req: () => totals().balance >= 150000000, reqLabel: 'BAL $150M', sw: ['#06283d', '#2fd0c0'] },
+  { id: 'gameboy', name: 'HANDHELD', bal: 50,  sw: ['#0f380f', '#9bbc0f'] },
+  { id: 'snes',    name: '16-BIT',   bal: 75,  sw: ['#211a3a', '#b6a6ff'] },
+  { id: 'arcade',  name: 'ARCADE',   bal: 100, sw: ['#05050a', '#ff2fd0'] },
+  { id: 'mario',   name: 'FANTASY',  bal: 125, sw: ['#5c94fc', '#e52521'] },
+  { id: 'undersea', name: 'UNDERSEA', bal: 150, sw: ['#06283d', '#2fd0c0'] },
   { id: 'midas',   name: 'MIDAS',    req: () => state.questsDone.length >= CHALLENGES.length, reqLabel: 'ALL QUESTS', sw: ['#120d02', '#ffd23f'] },
 ];
 function themeUnlocked(t) {
+  if (t.bal) return totals().balance >= goalAmt(t.bal);
   if (t.req) return t.req();
   return levelFor(totalXp()) >= (t.lv || 1);
-}
-function themeReq(t) {
-  return t.req ? t.reqLabel : ('LV.' + t.lv);
 }
 function applyTheme(id) {
   if (id && id !== 'default') document.body.dataset.theme = id;
@@ -2118,7 +2278,7 @@ function renderThemes() {
         playSkinTrack(t.id);
       });
     } else {
-      btn.addEventListener('click', () => { sfx.error(); showToast('🔒 LOCKED — KEEP PLAYING TO UNLOCK!'); });
+      btn.addEventListener('click', () => { sfx.error(); showToast('🔒 ' + t.name + ': ' + (t.bal ? 'REACH A ' + goalLabel(t.bal) + ' BALANCE' : t.req ? 'FINISH ' + t.reqLabel : 'REACH LV.' + t.lv)); });
     }
     els.themeGrid.appendChild(btn);
   });
@@ -2149,6 +2309,7 @@ function renderZone() {
   // biome background + starfield brightness via data-zone (no header UI).
   const z = ZONES.find((zz) => zz.skin === state.theme) || ZONES[0];
   document.documentElement.dataset.zone = z.id;
+  skyline.paint();     // the goal strip wears the skin's colours
   // arm the zone cross-fade only AFTER the first paint, so the initial biome
   // background snaps into place instead of animating in (the "flying" skyline)
   if (!renderZone._armed) {
@@ -2183,7 +2344,7 @@ const BOUNTIES = [
   { id: 'b_cat3',  icon: '🎨', name: 'EXPLORER',     desc: 'Spend in 3 categories',     prog: () => ({ cur: Math.min(new Set(weekTx().filter((t) => t.type === 'expense').map((t) => t.category)).size, 3), goal: 3 }) },
   { id: 'b_save',  icon: '📈', name: 'IN THE GREEN', desc: 'Earn more than you spend',  prog: () => { let i = 0, e = 0; weekTx().forEach((t) => t.type === 'income' ? i += t.amount : e += t.amount); return { cur: (i > e && i > 0) ? 1 : 0, goal: 1 }; } },
   { id: 'b_chest', icon: '🎁', name: 'LOOT HOUND',   desc: 'Open the daily chest',      prog: () => { const s = weekStart().getTime(), e = s + 7 * 86400000, lc = state.lastChest ? ymdToTs(state.lastChest) : 0; return { cur: (lc >= s && lc < e) ? 1 : 0, goal: 1 }; } },
-  { id: 'b_big',   icon: '⭐', name: 'BIG MOVE',     desc: 'Log an entry over Rp1jt',   prog: () => ({ cur: weekTx().some((t) => t.amount >= 1000000) ? 1 : 0, goal: 1 }) },
+  { id: 'b_big',   icon: '⭐', name: 'BIG MOVE',     get desc() { return 'Log an entry of ' + goalLabel(1) + ' or more'; }, prog: () => ({ cur: weekTx().some((t) => t.amount >= goalAmt(1)) ? 1 : 0, goal: 1 }) },
 ];
 // deterministically pick 3 bounties for the current week (seeded shuffle so the
 // set is stable all week and rotates from week to week)
@@ -2294,7 +2455,7 @@ function weatherMode() {
 }
 function renderWeather() { document.documentElement.dataset.weather = weatherMode(); }
 
-/* ---------------- COIN RAIN + KONAMI CHEAT ---------------- */
+/* ---------------- COIN RAIN + CHEAT CODE ---------------- */
 function coinRain(n = 24) {
   for (let i = 0; i < n; i++) {
     const c = document.createElement('div');
@@ -2489,7 +2650,7 @@ function maybeBackupReminder() {
   if (Date.now() - (state.lastBackup || 0) < BACKUP_INTERVAL) return;
   if (state.backupNudge === todayStr()) return;     // already nudged today
   state.backupNudge = todayStr(); save();
-  setTimeout(() => showToast('💾 TIP: BACK UP YOUR DATA — OPTIONS ▸ BACKUP'), 3800);
+  setTimeout(() => showToast('💾 TIP: BACK UP YOUR DATA — OPTIONS ▸ MEMORY CARD'), 3800);
 }
 
 /* ============================================================
@@ -2497,7 +2658,7 @@ function maybeBackupReminder() {
    an option to load explorable sample data.
 ============================================================ */
 const OB_STEPS = [
-  { art: '<img class="ob-logo" src="icon-192.png?v=72" alt="Octrovebox" />', title: 'WELCOME TO OCTROVEBOX', body: 'Track your money like a retro RPG. Earn gold, fight the Budget Boss, and complete quests — all saved privately on your own device.' },
+  { art: '<img class="ob-logo" src="logo.png?v=1" alt="Octrovebox" />', title: 'WELCOME TO OCTROVEBOX', body: 'Track your money like a retro RPG. Earn gold, fight the Budget Boss, and complete quests — all saved privately on your own device.' },
   { art: '★',  title: 'SET YOUR BALANCE',     body: 'Tap START ✎ on the BALANCE card to enter how much money you have right now. Everything else builds from there.' },
   { art: '⮞',  title: 'LOG AN ENTRY',         body: 'Use + NEW ENTRY to record what you SPEND or EARN. Set REPEAT to auto-log salary, rent, or subscriptions every week or month.' },
   { art: '⚔️', title: 'BEAT THE BOSS',        body: 'Set a monthly budget to spawn the Budget Boss, chase savings quests, and unlock skins, zones, and music as your gold grows.' },
@@ -2760,6 +2921,14 @@ function startEdit(id) {
   els.desc.focus();
 }
 
+// drop whatever is in the entry form, including an edit in progress
+function resetForm() {
+  editingId = null;
+  els.form.reset(); setDateToday();
+  catTouched = false; if (els.catAutoHint) els.catAutoHint.hidden = true;
+  els.submit.textContent = submitLabel();
+}
+
 function addTx(e) {
   e.preventDefault();
   const desc = els.desc.value.trim();
@@ -3019,7 +3188,7 @@ function buildReport() {
 function exportBackup() {
   sfx.click();
   state.lastBackup = Date.now(); state.schema = SCHEMA; save();
-  const json = JSON.stringify(state, null, 2);
+  const json = JSON.stringify(saveData(), null, 2);
   const blob = new Blob([json], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -3030,6 +3199,7 @@ function exportBackup() {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   showToast('💾 BACKUP SAVED — KEEP IT SAFE!');
+  renderMemFile();
 }
 
 function importBackup(file) {
@@ -3044,57 +3214,240 @@ function importBackup(file) {
     }
     if (Number(data.schema) > SCHEMA && !confirm('This backup is from a NEWER version of Octrovebox.\nSome data may not load correctly. Restore anyway?')) return;
     if (!confirm('RESTORE THIS BACKUP?\nIt will REPLACE your current data.')) return;
-    state.transactions = data.transactions;
-    state.openingBalance = Number(data.openingBalance) || 0;
-    state.budget = Number(data.budget) || 0;
-    state.goal = (data.goal && data.goal.target)
-      ? { name: String(data.goal.name || 'SAVINGS QUEST'), target: Number(data.goal.target) }
-      : null;
-    state.catBudgets = (data.catBudgets && typeof data.catBudgets === 'object') ? data.catBudgets : {};
-    state.questsDone = Array.isArray(data.questsDone) ? data.questsDone : [];
-    state.theme = data.theme || 'default';
-    state.themesSeen = Array.isArray(data.themesSeen) ? data.themesSeen : [];
-    state.lastChest = data.lastChest || null;
-    state.chestStreak = Number(data.chestStreak) || 0;
-    state.bonusXp = Number(data.bonusXp) || 0;
-    state.rainbow = !!data.rainbow;
-    applyTheme(state.theme);
-    document.body.classList.toggle('rainbow', state.rainbow);
-    state.soundOn = data.soundOn !== false;
-    state.musicOn = !!data.musicOn;
-    state.musicTrack = Number(data.musicTrack) || 0;
-    setMusicLabel();
-    if (state.musicOn) startMusic(); else stopMusic();
-    state.budgetBreached = !!data.budgetBreached;
-    state.goalCelebrated = !!data.goalCelebrated;
-    state.bounties = (data.bounties && typeof data.bounties === 'object') ? data.bounties : null;
-    state.bountyStreak = Number(data.bountyStreak) || 0;
-    state.bountyClaimed = data.bountyClaimed || '';
-    state.currency = (data.currency && CURRENCIES[data.currency]) ? data.currency : 'IDR';
-    state.recurring = Array.isArray(data.recurring) ? data.recurring : [];
-    state.invest = Array.isArray(data.invest) ? data.invest : [];
-    state.debts = Array.isArray(data.debts) ? data.debts : [];
-    state.lastBackup = Number(data.lastBackup) || 0;
-    state.schema = Number(data.schema) || 1;
-    state.onboarded = true; // an imported save means an existing player — skip the tour
-    state.effects = ['auto', 'on', 'off'].includes(data.effects) ? data.effects : 'auto';
-    // THE GUILD — restore co-op roster (owners travel inside each transaction)
-    state.guild = (data.guild && typeof data.guild === 'object') ? data.guild : { on: false, active: 'p1', names: {} };
-    // NOTE: pinHash is intentionally NOT imported, so a backup never locks this device
-    migrate();   // normalise guild + stamp any owner-less entries from older saves
-    setGuildLabel();
-    if (els.guildSetup) els.guildSetup.hidden = !guildOn();
-    if (els.guildP1) els.guildP1.value = playerName('p1');
-    if (els.guildP2) els.guildP2.value = playerName('p2');
-    save();
-    sfx.coin();
+    applySave(data);
+    closeMemCard();
     showToast('📂 BACKUP RESTORED! ' + state.transactions.length + ' ENTRIES');
-    els.mute.textContent = '♪ SOUND: ' + (state.soundOn ? 'ON' : 'OFF');
-    applyCurrency();
-    renderAll();
   };
   reader.onerror = () => { sfx.error(); showToast('⚠ COULD NOT READ FILE'); };
   reader.readAsText(file);
+}
+// Replace the current game with a saved one (backup file or memory card slot).
+function applySave(data) {
+  const obj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+  // ids end up in markup, so anything that isn't a plain id gets a new one
+  const rows = (v) => (Array.isArray(v) ? v : []).filter(obj)
+    .map((r) => ({ ...r, id: /^[\w.-]+$/.test(String(r.id)) ? r.id : newId() }));
+  state.transactions = data.transactions;
+  state.openingBalance = Number(data.openingBalance) || 0;
+  state.budget = Number(data.budget) || 0;
+  state.goal = (data.goal && data.goal.target)
+    ? { name: String(data.goal.name || 'SAVINGS QUEST'), target: Number(data.goal.target) }
+    : null;
+  state.catBudgets = (data.catBudgets && typeof data.catBudgets === 'object') ? data.catBudgets : {};
+  state.questsDone = Array.isArray(data.questsDone) ? data.questsDone : [];
+  state.theme = data.theme || 'default';
+  state.themesSeen = Array.isArray(data.themesSeen) ? data.themesSeen : [];
+  state.lastChest = data.lastChest || null;
+  state.chestStreak = Number(data.chestStreak) || 0;
+  state.bonusXp = Number(data.bonusXp) || 0;
+  state.rainbow = !!data.rainbow;
+  applyTheme(state.theme);
+  document.body.classList.toggle('rainbow', state.rainbow);
+  state.soundOn = data.soundOn !== false;
+  state.musicOn = !!data.musicOn;
+  state.musicTrack = Number(data.musicTrack) || 0;
+  setMusicLabel();
+  if (state.musicOn) startMusic(); else stopMusic();
+  state.budgetBreached = !!data.budgetBreached;
+  state.goalCelebrated = !!data.goalCelebrated;
+  state.bounties = (data.bounties && typeof data.bounties === 'object') ? data.bounties : null;
+  state.bountyStreak = Number(data.bountyStreak) || 0;
+  state.bountyClaimed = data.bountyClaimed || '';
+  state.currency = (data.currency && CURRENCIES[data.currency]) ? data.currency : 'IDR';
+  state.recurring = Array.isArray(data.recurring) ? data.recurring : [];
+  state.invest = rows(data.invest);
+  state.debts = rows(data.debts);
+  state.debtBudget = Math.max(0, Number(data.debtBudget) || 0);
+  state.jars = rows(data.jars);
+  state.nwHistory = (Array.isArray(data.nwHistory) ? data.nwHistory : []).filter(obj);
+  state.catMemory = {
+    expense: obj(data.catMemory) && obj(data.catMemory.expense) ? data.catMemory.expense : {},
+    income: obj(data.catMemory) && obj(data.catMemory.income) ? data.catMemory.income : {},
+  };
+  state.questBoardDone = !!data.questBoardDone;
+  // when this device last made a file matters more than what the save remembers
+  state.lastBackup = Math.max(state.lastBackup || 0, Number(data.lastBackup) || 0);
+  state.schema = Number(data.schema) || 1;
+  state.onboarded = true; // an imported save means an existing player — skip the tour
+  state.effects = ['auto', 'on', 'off'].includes(data.effects) ? data.effects : 'auto';
+  // THE GUILD — restore co-op roster (owners travel inside each transaction)
+  state.guild = (data.guild && typeof data.guild === 'object') ? data.guild : { on: false, active: 'p1', names: {} };
+  // NOTE: pinHash is intentionally NOT imported, so a backup never locks this device
+  migrate();   // normalise guild + stamp any owner-less entries from older saves
+  setGuildLabel();
+  if (els.guildSetup) els.guildSetup.hidden = !guildOn();
+  if (els.guildP1) els.guildP1.value = playerName('p1');
+  if (els.guildP2) els.guildP2.value = playerName('p2');
+  save();
+  sfx.coin();
+  els.mute.textContent = '♪ SOUND: ' + (state.soundOn ? 'ON' : 'OFF');
+  applyCurrency();
+  renderAll();
+}
+
+/* ============================================================
+   CHANGING CURRENCY — convert every saved amount, or only swap the symbol
+============================================================ */
+const OWN_PROXY = 'https://octrovebox-proxy.nightshifter.workers.dev/?url=';  // private Cloudflare Worker
+function hasAmounts() {
+  return !!(state.transactions.length || state.openingBalance || state.budget || state.goal || state.debtBudget
+    || Object.keys(state.catBudgets || {}).length || (state.recurring || []).length
+    || state.invest.length || state.debts.length || state.jars.length);
+}
+// how many of each currency one US dollar buys → units of `to` per unit of `from`
+async function fetchRate(from, to) {
+  const perUsd = async (code) => {
+    if (code === 'USD') return 1;
+    const url = 'https://query1.finance.yahoo.com/v8/finance/chart/' + code + '=X?range=5d&interval=1d';
+    const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 11000);
+    try {
+      const r = await fetch(OWN_PROXY + encodeURIComponent(url), { signal: ctrl.signal, credentials: 'omit', referrerPolicy: 'no-referrer' });
+      const m = (await r.json()).chart.result[0].meta;
+      if (m.currency !== code || !(m.regularMarketPrice > 0)) throw new Error('no rate');
+      return m.regularMarketPrice;
+    } finally { clearTimeout(timer); }
+  };
+  const [a, b] = await Promise.all([perUsd(from), perUsd(to)]);
+  return b / a;
+}
+// Rewrite every stored amount. Any new money field in `state` must be added here.
+function convertAmounts(rate, to) {
+  const p = Math.pow(10, CURRENCIES[to].frac);
+  const x = (n) => Math.round((Number(n) || 0) * rate * p) / p;
+  const each = (list, ...keys) => (list || []).forEach((o) => keys.forEach((k) => { if (o[k] != null) o[k] = x(o[k]); }));
+  const xp = totalXp();
+  each(state.transactions, 'amount');
+  each(state.recurring, 'amount');
+  each(state.invest, 'invested', 'value');
+  each(state.debts, 'total', 'paid', 'min');
+  each(state.jars, 'target', 'saved');
+  each(state.nwHistory, 'v');
+  if (state.goal) each([state.goal], 'target');
+  each([state], 'openingBalance', 'budget', 'debtBudget');
+  Object.keys(state.catBudgets || {}).forEach((k) => { state.catBudgets[k] = x(state.catBudgets[k]); });
+  // income counts as XP, so carry the difference over: a level never changes with the currency
+  state.bonusXp = xp - totals().income;
+}
+function switchCurrency(to, rate) {
+  // anything half-typed is still in the old currency
+  if (editingId != null || els.amount.value) resetForm();
+  [els.startEditor, els.budgetEditor, els.goalEditor].forEach((e) => e.classList.add('hidden'));
+  ['catBudgetInput', 'jarTarget', 'farmInvested', 'farmValue', 'debtTotal', 'debtMin'].forEach((id) => { const i = memEl(id); if (i) i.value = ''; });
+  if (rate) convertAmounts(rate, to);
+  state.currency = to;
+  const budget = memEl('bpBudget');
+  if (budget) budget.value = state.debtBudget || '';
+  save(); sfx.coin();
+  applyCurrency();
+  renderAll();
+  showToast('💱 ' + (rate ? 'CONVERTED TO ' : 'CURRENCY: ') + to + ' ' + cur().symbol);
+}
+// The rate is shown the way round that reads as 1 or more (1 USD = 18,425 IDR).
+const curDlg = { to: '', flip: false, typed: false, run: 0, note: '' };
+const curName = (code) => CURRENCIES[code].name.toLowerCase().replace(/(^|\s)\S/g, (s) => s.toUpperCase()).replace('Us ', 'US ');
+function curDlgRate() {
+  const v = parseFloat(memEl('curRate').value);
+  return v > 0 && isFinite(v) ? (curDlg.flip ? 1 / v : v) : 0;
+}
+function renderCurrency() {
+  const from = state.currency, to = curDlg.to, rate = curDlgRate(), b = totals().balance;
+  memEl('curFrom').textContent = '1 ' + (curDlg.flip ? to : from) + ' =';
+  memEl('curTo').textContent = curDlg.flip ? from : to;
+  memEl('curNote').textContent = curDlg.typed ? 'Using the rate you typed.' : curDlg.note;
+  memEl('curPreview').textContent = rate ? 'BALANCE ' + fmt(b) + ' → ' + fmtIn(b * rate, CURRENCIES[to]) : '';
+  memEl('curConvert').disabled = !rate;
+}
+function openCurrency(to) {
+  const from = state.currency, run = ++curDlg.run;
+  // MILESTONE is close enough to tell which currency has the smaller unit
+  Object.assign(curDlg, { to, typed: false, flip: MILESTONE[from] > MILESTONE[to], note: 'Getting today\'s rate…' });
+  memEl('curSub').textContent = 'Your amounts are in ' + curName(from) + '. Convert them to ' + curName(to) + ', or keep the same numbers?';
+  memEl('curRate').value = '';
+  memEl('curOverlay').hidden = false;
+  renderCurrency();
+  fetchRate(from, to).then((r) => {
+    if (run !== curDlg.run || curDlg.typed) return;
+    memEl('curRate').value = String(Number((curDlg.flip ? 1 / r : r).toPrecision(7)));
+    curDlg.note = 'Today\'s market rate. You can change it.';
+  }, () => { if (run === curDlg.run) curDlg.note = 'Couldn\'t get today\'s rate. Type one to convert.'; })
+    .then(() => { if (run === curDlg.run) renderCurrency(); });
+}
+function closeCurrency() { curDlg.run++; memEl('curOverlay').hidden = true; }
+
+/* ============================================================
+   MEMORY CARD — three save slots, plus the backup file
+============================================================ */
+const mem = { ask: null, busy: false, wait: false };   // ask: { i, act } awaiting a yes/no
+const memEl = (id) => document.getElementById(id);
+const memStamp = (ts) => {
+  const d = new Date(Number(ts) || 0), two = (n) => String(n).padStart(2, '0');
+  return two(d.getDate()) + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear() + ' ' + two(d.getHours()) + ':' + two(d.getMinutes());
+};
+function renderMemFile() {
+  memEl('memLast').textContent = 'LAST FILE SAVED: ' + (state.lastBackup ? memStamp(state.lastBackup) : 'NEVER');
+}
+async function renderMemCard() {
+  renderMemFile();
+  const slots = [];
+  for (const s of readSlots()) slots.push(await openSlot(s, cryptoKey));
+  memEl('memSlots').innerHTML = slots.map((o, i) => {
+    const btn = (act, label, cls) => `<button type="button" class="mem-btn ${cls || ''}" data-i="${i}" data-act="${act}">${label}</button>`;
+    if (mem.ask && mem.ask.i === i) {
+      const text = {
+        load: 'LOAD SLOT ' + (i + 1) + '? IT REPLACES WHAT YOU HAVE NOW. SAVE THAT TO ANOTHER SLOT FIRST IF YOU STILL NEED IT.',
+        save: 'SAVE OVER SLOT ' + (i + 1) + '? WHAT IS IN IT NOW WILL BE GONE.',
+        del: 'DELETE SLOT ' + (i + 1) + '? THIS CANNOT BE UNDONE.',
+      }[mem.ask.act];
+      return `<div class="mem-slot"><div class="mem-ask"><p>${text}</p><div class="mem-acts">${btn('no', 'NO')}${btn('yes', 'YES', 'main')}</div></div></div>`;
+    }
+    if (!o) return `<div class="mem-slot empty"><span class="mem-ico"></span><div class="mem-info"><b>SLOT ${i + 1}</b><span>EMPTY</span></div><div class="mem-acts">${btn('save', 'SAVE', 'main')}</div></div>`;
+    if (o.locked) return `<div class="mem-slot"><span class="mem-ico">🔒</span><div class="mem-info"><b>SLOT ${i + 1}</b><span class="mem-meta">Can't be read. It may have been saved with a different PIN.</span></div><div class="mem-acts">${btn('del', 'DELETE', 'bad')}</div></div>`;
+    const m = o.meta || {}, bal = Number(m.bal) || 0;
+    const skin = THEMES.find((t) => t.id === m.theme) || THEMES[0], zone = ZONES.find((z) => z.skin === skin.id) || ZONES[0];
+    return `<div class="mem-slot">
+      <span class="mem-ico" style="background:${skin.sw[0]}">${zone.icon}</span>
+      <div class="mem-info">
+        <b>SLOT ${i + 1} · LV.${Number(m.lv) || 1}</b>
+        <span class="mem-bal${bal < 0 ? ' neg' : ''}">${fmtIn(bal, CURRENCIES[m.cur] || CURRENCIES.IDR)}</span>
+        <span class="mem-meta">${memStamp(m.ts)} · ${Number(m.n) || 0} ${Number(m.n) === 1 ? 'entry' : 'entries'}</span>
+      </div>
+      <div class="mem-acts">${btn('load', 'LOAD', 'main')}${btn('save', 'SAVE')}${btn('del', 'DELETE', 'bad')}</div>
+    </div>`;
+  }).join('');
+}
+function openMemCard() {
+  if (lockOpen()) { mem.wait = true; return; }     // hideLock() opens it after the PIN
+  mem.ask = null;
+  memEl('memOverlay').hidden = false;
+  renderMemCard();
+}
+function closeMemCard() { mem.ask = null; memEl('memOverlay').hidden = true; }
+async function memAction(i, act) {
+  if (act === 'no') { sfx.click(); mem.ask = null; return renderMemCard(); }
+  const confirmed = act === 'yes';
+  if (confirmed) act = mem.ask.act;
+  const list = readSlots();
+  if (!confirmed && list[i]) { sfx.click(); mem.ask = { i, act }; return renderMemCard(); }
+  mem.ask = null;
+  if (act === 'load') {
+    const o = await openSlot(list[i], cryptoKey);
+    if (!o || o.locked) { sfx.error(); showToast('⚠ COULD NOT READ SLOT ' + (i + 1)); return renderMemCard(); }
+    applySave(o.data);
+    closeMemCard();
+    showToast('💾 SLOT ' + (i + 1) + ' LOADED! ' + state.transactions.length + ' ENTRIES');
+    return;
+  }
+  if (act === 'del') {
+    list[i] = null;
+  } else {
+    const o = { meta: { ts: Date.now(), lv: levelFor(totalXp()), bal: totals().balance, cur: state.currency, n: state.transactions.length, theme: state.theme }, data: saveData() };
+    list[i] = cryptoKey ? await seal(JSON.stringify(o), cryptoKey, cryptoSalt) : o;
+  }
+  if (writeSlots(list)) {
+    if (act === 'del') { sfx.delete(); showToast('SLOT ' + (i + 1) + ' DELETED'); }
+    else { sfx.coin(); saveBlink(); showToast('💾 SAVED TO SLOT ' + (i + 1)); }
+  } else { sfx.error(); showToast('⚠ NOT ENOUGH SPACE — SAVE TO A FILE INSTEAD'); }
+  return renderMemCard();
 }
 
 /* ---- monthly recap card ---- */
@@ -3151,7 +3504,7 @@ function exportPDF() {
 }
 
 function resetAll() {
-  if (!confirm('ERASE YOUR ENTIRE SAVE FILE?\nThis cannot be undone.')) return;
+  if (!confirm('ERASE YOUR ENTIRE SAVE FILE?\nThis cannot be undone.' + (readSlots().some(Boolean) ? '\n\nYour Memory Card slots are kept. Delete them there if you want them gone too.' : ''))) return;
   state.transactions = [];
   save();
   // an explicit erase must not be resurrected from the rolling backup — drop it
@@ -3212,9 +3565,40 @@ function escapeHtml(s) {
    fast in-session re-lock marker). Without WebCrypto it degrades to a
    hash-only UI gate over a plaintext save.
 ============================================================ */
-const PIN_LEN = 4;
+const PIN_LEN = 6;                      // new PINs; older ones have 4 digits and still open
+const LOCK_KEY = 'coinQuest.lock';      // wrong guesses { n, until }, kept across reloads
+const FREE_TRIES = 5;
+const WAITS = [30, 60, 300, 900, 3600]; // seconds after the 5th, 6th, 7th… wrong guess
+// digits in the PIN that is set now
+function pinLen() { return (encryptedWrapper ? encryptedWrapper.len : state.pinLen) === PIN_LEN ? PIN_LEN : 4; }
+function readTries() {
+  let t = null;
+  try { t = JSON.parse(localStorage.getItem(LOCK_KEY)); } catch (e) {}
+  return { n: Math.max(0, Number(t && t.n) || 0), until: Number(t && t.until) || 0 };
+}
+// Counted BEFORE a guess is checked, so reloading mid-check can't dodge it.
+function countTry() {
+  const n = readTries().n + 1;
+  const wait = n < FREE_TRIES ? 0 : WAITS[Math.min(n - FREE_TRIES, WAITS.length - 1)];
+  try { localStorage.setItem(LOCK_KEY, JSON.stringify({ n, until: wait ? Date.now() + wait * 1000 : 0 })); } catch (e) {}
+}
+function clearTries() { try { localStorage.removeItem(LOCK_KEY); } catch (e) {} }
+// seconds left to wait; capped so a changed clock can't lock anyone out for good
+function waitLeft() { return clamp(Math.ceil((readTries().until - Date.now()) / 1000), 0, WAITS[WAITS.length - 1]); }
+let waitTimer = null;
+function showWait() {
+  clearTimeout(waitTimer);
+  const s = waitLeft(), on = s > 0 && lock.mode === 'unlock' && lockOpen();
+  els.lockPad.classList.toggle('waiting', on);
+  if (on) {
+    els.lockSub.textContent = 'TOO MANY WRONG PINS. TRY AGAIN IN ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+    waitTimer = setTimeout(showWait, 500);
+  } else if (lock.waiting) { els.lockSub.textContent = 'ENTER PIN'; }
+  lock.waiting = on;
+  return on;
+}
 const AUTO_LOCK_MS = 90000;             // re-lock after this long in the background
-const lock = { mode: 'unlock', buf: '', first: '', hiddenAt: 0, onSet: null };
+const lock = { mode: 'unlock', len: 4, buf: '', first: '', hiddenAt: 0, onSet: null, waiting: false, busy: false };
 // lightweight salted hash (cyrb53) — privacy gate only, not cryptographic security
 function pinHashOf(pin) {
   let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
@@ -3229,7 +3613,7 @@ function pinHashOf(pin) {
   return (h2 >>> 0).toString(16).padStart(8, '0') + (h1 >>> 0).toString(16).padStart(8, '0');
 }
 function renderLockDots() {
-  [...els.lockDots.children].forEach((d, i) => d.classList.toggle('on', i < lock.buf.length));
+  els.lockDots.innerHTML = Array.from({ length: lock.len }, (_, i) => `<span class="lock-dot${i < lock.buf.length ? ' on' : ''}"></span>`).join('');
 }
 function lockShake() {
   els.lockDots.animate(
@@ -3240,13 +3624,18 @@ function lockShake() {
 // open the overlay. mode 'unlock' (startup/resume) or 'set' (from Options).
 function showLock(mode, onSet) {
   lock.mode = mode; lock.buf = ''; lock.first = ''; lock.onSet = onSet || null;
-  els.lockSub.textContent = mode === 'set' ? 'SET A 4-DIGIT PIN' : 'ENTER PIN';
+  lock.len = mode === 'set' ? PIN_LEN : pinLen();
+  els.lockSub.textContent = mode === 'set' ? 'SET A ' + PIN_LEN + '-DIGIT PIN' : 'ENTER PIN';
   els.lockForgot.hidden = mode !== 'unlock';
   els.lockCancel.style.visibility = mode === 'set' ? 'visible' : 'hidden';
   els.lockOverlay.hidden = false;
   renderLockDots();
+  showWait();
 }
-function hideLock() { els.lockOverlay.hidden = true; lock.buf = ''; lock.first = ''; }
+function hideLock() {
+  els.lockOverlay.hidden = true; lock.buf = ''; lock.first = '';
+  if (mem.wait) { mem.wait = false; setTimeout(openMemCard, 0); }
+}
 // true while the PIN overlay is up — used to keep music silent so the keypad
 // clicks aren't drowned out behind the lock screen
 function lockOpen() { return !!(els.lockOverlay && !els.lockOverlay.hidden); }
@@ -3256,10 +3645,10 @@ async function attemptUnlock(pin) {
   if (encryptedWrapper) {
     try {
       const salt = unb64(encryptedWrapper.salt);
-      const key = await deriveKey(pin, salt);
-      const ptBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(encryptedWrapper.iv) }, key, unb64(encryptedWrapper.ct));
-      state = { ...state, ...JSON.parse(new TextDecoder().decode(ptBuf)) };
-      cryptoKey = key; cryptoSalt = salt; encryptedWrapper = null;
+      const rounds = clamp(Number(encryptedWrapper.it) || 150000, 100000, 5000000);
+      const key = await deriveKey(pin, salt, rounds);
+      state = { ...state, ...JSON.parse(await unseal(encryptedWrapper, key)) };
+      cryptoKey = key; cryptoSalt = salt; cryptoRounds = rounds; encryptedWrapper = null;
       return true;
     } catch (e) { return false; }
   }
@@ -3269,8 +3658,10 @@ async function attemptUnlock(pin) {
   // stored in plain text and "Forgot PIN" becomes genuinely unrecoverable.
   if (CRYPTO_OK && !cryptoKey) {
     try {
-      cryptoSalt = crypto.getRandomValues(new Uint8Array(16));
-      cryptoKey = await deriveKey(pin, cryptoSalt);
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      const key = await deriveKey(pin, salt);
+      if (!(await resealSlots(key, salt))) return true;   // no room: stay on the hash gate for now
+      cryptoSalt = salt; cryptoKey = key; cryptoRounds = KDF_ROUNDS;
       save();   // rewrites the save ENCRYPTED from now on
     } catch (e) { /* fall back to the hash gate if crypto is unavailable */ }
   }
@@ -3278,11 +3669,20 @@ async function attemptUnlock(pin) {
 }
 // turn the lock on: derive a key (so the next save() encrypts) and store a marker hash
 async function enablePin(pin) {
-  state.pinHash = pinHashOf(pin);          // marker + fast in-session re-lock check
   if (CRYPTO_OK) {
-    cryptoSalt = crypto.getRandomValues(new Uint8Array(16));
-    cryptoKey = await deriveKey(pin, cryptoSalt);
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const key = await deriveKey(pin, salt);
+    await saveChain;
+    // the slots hold the same data, so a PIN that can't cover them isn't set at all
+    if (!(await resealSlots(key, salt))) {
+      sfx.error(); hideLock(); showToast('⚠ NOT ENOUGH SPACE — DELETE A MEMORY CARD SLOT FIRST');
+      return;
+    }
+    cryptoSalt = salt; cryptoKey = key; cryptoRounds = KDF_ROUNDS;
   }
+  state.pinHash = pinHashOf(pin);          // marker + fast in-session re-lock check
+  state.pinLen = pin.length;
+  clearTries();
   save();                                   // encrypts now if a key was derived
   // the first encrypted save copies the OLD plaintext primary into the backup —
   // purge it so no readable copy of the data lingers at rest
@@ -3292,26 +3692,36 @@ async function enablePin(pin) {
   if (lock.onSet) lock.onSet();
 }
 // turn the lock off: drop the key so the next save() writes plain text
-function disablePin() {
-  state.pinHash = null; cryptoKey = null; cryptoSalt = null;
+async function disablePin() {
+  await saveChain;                          // a late encrypted write must not land after the plain one
+  if (!(await resealSlots(null))) { sfx.error(); showToast('⚠ NOT ENOUGH SPACE — DELETE A MEMORY CARD SLOT FIRST'); return false; }
+  state.pinHash = null; state.pinLen = 0; cryptoKey = null; cryptoSalt = null;
   save();
   try { localStorage.removeItem(BACKUP_KEY); } catch (e) {}  // drop the now-stale encrypted backup
   renderPinButtons();
+  return true;
 }
 function lockKey(k) {
-  if (k === 'cancel') { if (lock.mode === 'set') { hideLock(); sfx.click(); } return; }
+  if (k === 'cancel') { if (lock.mode !== 'unlock' && !lock.busy) { hideLock(); sfx.click(); } return; }
+  if (lock.busy || (lock.mode === 'unlock' && waitLeft() > 0)) return;
   if (k === 'del') { lock.buf = lock.buf.slice(0, -1); renderLockDots(); return; }
-  if (lock.buf.length >= PIN_LEN) return;
+  if (lock.buf.length >= lock.len) return;
   if (state.soundOn) { try { beep([880], 0.03, 'square', 0.03); } catch (e) {} }
   lock.buf += k;
   renderLockDots();
-  if (lock.buf.length < PIN_LEN) return;
+  if (lock.buf.length < lock.len) return;
+  lock.busy = true;      // a full PIN: hold the keypad until it has been dealt with
   // a full PIN was entered — act on it
   setTimeout(() => {
     if (lock.mode === 'unlock') {
+      els.lockSub.textContent = 'CHECKING…';
+      countTry();
       attemptUnlock(lock.buf).then((ok) => {
+        lock.busy = false;
         if (ok) {
+          clearTries();
           sfx.click(); hideLock();
+          if (pinLen() < PIN_LEN) setTimeout(() => showToast('🔒 YOUR 4-DIGIT PIN IS WEAK. CHANGE IT IN MORE ▸ OPTIONS'), 1500);
           if (!appReady) {                  // first unlock after an encrypted boot
             finishBoot();
             setMusicLabel();
@@ -3320,16 +3730,19 @@ function lockKey(k) {
           if (state.musicOn) { try { startMusic(); } catch (e) {} }
         } else {
           lockShake(); sfx.error(); els.lockSub.textContent = 'WRONG PIN — TRY AGAIN';
-          lock.buf = ''; renderLockDots();
+          lock.buf = ''; renderLockDots(); showWait();
         }
       });
     } else if (lock.mode === 'set') {
+      lock.busy = false;
       lock.first = lock.buf; lock.buf = ''; lock.mode = 'confirm';
       els.lockSub.textContent = 'CONFIRM PIN'; renderLockDots();
     } else { // confirm
       if (lock.buf === lock.first) {
-        enablePin(lock.first);
+        els.lockSub.textContent = 'LOCKING…';
+        enablePin(lock.first).finally(() => { lock.busy = false; });
       } else {
+        lock.busy = false;
         lockShake(); sfx.error(); lock.mode = 'set'; lock.first = ''; lock.buf = '';
         els.lockSub.textContent = "PINS DIDN'T MATCH — SET PIN"; renderLockDots();
       }
@@ -3354,6 +3767,17 @@ els.category.addEventListener('change', () => { catTouched = true; if (els.catAu
 els.reset.addEventListener('click', resetAll);
 els.exportBtn.addEventListener('click', exportPDF);
 els.backupBtn.addEventListener('click', exportBackup);
+memEl('memBtn').addEventListener('click', () => { sfx.click(); openMemCard(); });
+memEl('memClose').addEventListener('click', () => { sfx.click(); closeMemCard(); });
+memEl('memSlots').addEventListener('click', async (e) => {
+  const b = e.target.closest('.mem-btn');
+  if (!b || mem.busy) return;
+  const i = Number(b.dataset.i);
+  mem.busy = true;
+  try { await memAction(i, b.dataset.act); } finally { mem.busy = false; }
+  const next = memEl('memSlots').querySelector('.mem-btn[data-i="' + i + '"]');
+  if (next && !memEl('memOverlay').hidden) next.focus();
+});
 els.recapBtn.addEventListener('click', openRecap);
 els.recapClose.addEventListener('click', closeRecap);
 els.recapOverlay.addEventListener('click', (e) => { if (e.target === els.recapOverlay) closeRecap(); });
@@ -3382,27 +3806,36 @@ els.lockPad.addEventListener('click', (e) => { const b = e.target.closest('butto
 els.lockForgot.addEventListener('click', () => {
   // A real lock can't be skipped: the only way past a forgotten PIN is to wipe.
   // (If you kept a backup file, you can restore it after starting fresh.)
-  if (confirm('Forgot your PIN?\n\nYour save is locked for your privacy and CANNOT be opened without it.\nThe only option is to ERASE this save and start fresh.\n\nErase now?')) {
+  if (confirm('Forgot your PIN?\n\nYour save is locked for your privacy and CANNOT be opened without it.\nThe only option is to ERASE this save, with its Memory Card slots, and start fresh.\n\nErase now?')) {
     localStorage.removeItem(STORE_KEY);
     localStorage.removeItem(BACKUP_KEY);   // else the encrypted backup re-gates on reload
+    clearTries();
+    localStorage.removeItem(SLOTS_KEY);    // sealed with the same PIN, so unreadable anyway
     location.reload();
   }
 });
 els.pinSetBtn.addEventListener('click', () => showLock('set'));
 els.pinOffBtn.addEventListener('click', () => {
   if (state.pinHash && confirm('Turn off the PIN lock?' + (CRYPTO_OK ? '\nYour data will be decrypted and stored as plain text.' : ''))) {
-    disablePin(); sfx.click(); showToast('🔓 PIN LOCK OFF');
+    disablePin().then((ok) => { if (ok) { sfx.click(); showToast('🔓 PIN LOCK OFF'); } });
   }
 });
 
 // currency picker — re-render everything so all figures pick up the new format
 if (els.currencySelect) els.currencySelect.addEventListener('change', () => {
-  if (!CURRENCIES[els.currencySelect.value]) return;
-  state.currency = els.currencySelect.value;
-  save(); sfx.coin();
-  applyCurrency();
-  renderAll();
-  showToast('💱 CURRENCY: ' + state.currency + ' ' + cur().symbol);
+  const to = els.currencySelect.value;
+  if (!CURRENCIES[to] || to === state.currency) return;
+  if (!hasAmounts()) { switchCurrency(to); return; }
+  els.currencySelect.value = state.currency;      // nothing changes until the dialog is answered
+  openCurrency(to);
+});
+memEl('curClose').addEventListener('click', () => { sfx.click(); closeCurrency(); });
+memEl('curRate').addEventListener('input', () => { curDlg.typed = true; renderCurrency(); });
+memEl('curKeep').addEventListener('click', () => { const to = curDlg.to; closeCurrency(); switchCurrency(to); });
+memEl('curConvert').addEventListener('click', () => {
+  const to = curDlg.to, rate = curDlgRate();
+  if (!rate) return;
+  closeCurrency(); switchCurrency(to, rate);
 });
 
 // ambient effects override (auto → on → off)
@@ -3514,13 +3947,13 @@ if (logoOcto) logoOcto.addEventListener('click', () => {
   if (++octoTaps % 4 === 0) showToast(OCTO_QUIPS[Math.floor(Math.random() * OCTO_QUIPS.length)]);
 });
 
-// Konami code (keyboard) → rainbow cheat
-const KONAMI = ['arrowup', 'arrowup', 'arrowdown', 'arrowdown', 'arrowleft', 'arrowright', 'arrowleft', 'arrowright', 'b', 'a'];
+// cheat code (keyboard) → rainbow cheat
+const CHEAT_KEYS = ['arrowup', 'arrowup', 'arrowdown', 'arrowdown', 'arrowleft', 'arrowright', 'arrowleft', 'arrowright', 'b', 'a'];
 let kbuf = [];
 window.addEventListener('keydown', (e) => {
   kbuf.push(e.key.toLowerCase());
-  if (kbuf.length > KONAMI.length) kbuf.shift();
-  if (KONAMI.length === kbuf.length && KONAMI.every((k, i) => kbuf[i] === k)) { kbuf = []; activateCheat(); }
+  if (kbuf.length > CHEAT_KEYS.length) kbuf.shift();
+  if (CHEAT_KEYS.length === kbuf.length && CHEAT_KEYS.every((k, i) => kbuf[i] === k)) { kbuf = []; activateCheat(); }
 });
 // mobile secret: tap the title 8 times quickly
 let titleTaps = 0, titleTimer;
@@ -3885,10 +4318,10 @@ if ('serviceWorker' in navigator) {
       const panel = document.querySelector('.quests-panel');
       if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } else if (go === 'backup') {
-      if (els.backupBtn) els.backupBtn.click();
+      openMemCard();
     }
     // tidy the URL so a reload doesn't repeat the action
-    if (history.replaceState) history.replaceState(null, '', location.pathname);
+    if (history.replaceState) history.replaceState(history.state, '', location.pathname);
   }, 350));
 })();
 
@@ -4077,20 +4510,20 @@ const N2F = (n) => 440 * Math.pow(2, (n - 69) / 12); // MIDI note -> frequency
 // One original chiptune theme PER unlockable skin, in the same order as THEMES.
 // Each `skin` id ties a track to its palette so picking a skin auto-plays its song.
 const TRACKS = [
-  { // CLASSIC (default skin): heroic NES overworld march — C–G–Am–F oom-pah + bright square hero line
+  { // CLASSIC (default skin): heroic 8-bit overworld march — C–G–Am–F oom-pah + bright square hero line
     name: 'CLASSIC', stepMs: 170, drone: false, skin: 'default',
     bass: [48, 55, 48, 55, 43, 50, 43, 50, 45, 52, 45, 52, 41, 48, 41, 48], bassType: 'triangle', bassDur: 0.14, bassVol: 0.05,
     lead: [72, 0, 72, 74, 76, 0, 79, 0, 77, 0, 76, 74, 72, 0, 67, 0], leadType: 'square', leadDur: 0.15, leadVol: 0.04,
     twinkle: [84, 88, 91],
   },
-  { // GAME BOY skin: lo-fi monochrome handheld — thin pulse bass + bouncy A-minor-pentatonic blips, no pads
-    name: 'GAME BOY', stepMs: 140, drone: false, skin: 'gameboy',
+  { // HANDHELD skin: lo-fi monochrome handheld — thin pulse bass + bouncy A-minor-pentatonic blips, no pads
+    name: 'HANDHELD', stepMs: 140, drone: false, skin: 'gameboy',
     bass: [45, 45, 52, 45, 41, 41, 48, 41, 43, 43, 50, 43, 40, 40, 47, 40], bassType: 'square', bassDur: 0.09, bassVol: 0.045,
     lead: [69, 72, 76, 72, 74, 72, 69, 0, 67, 69, 72, 69, 76, 74, 72, 0], leadType: 'square', leadDur: 0.1, leadVol: 0.038,
     twinkle: [81, 84],
   },
-  { // SNES skin: lush 16-bit dream — sustained sine pads (F–Dm–Bb–C) under a flowing triangle melody
-    name: 'SNES', stepMs: 230, drone: false, skin: 'snes',
+  { // 16-BIT skin: lush 16-bit dream — sustained sine pads (F–Dm–Bb–C) under a flowing triangle melody
+    name: '16-BIT', stepMs: 230, drone: false, skin: 'snes',
     pad: [41, 0, 0, 0, 38, 0, 0, 0, 46, 0, 0, 0, 48, 0, 0, 0], padDur: 1.8,
     lead: [0, 0, 77, 81, 84, 0, 81, 77, 0, 0, 74, 77, 81, 0, 77, 74], leadType: 'triangle', leadDur: 0.5, leadVol: 0.038,
     twinkle: [89, 93, 96],
@@ -4101,7 +4534,7 @@ const TRACKS = [
     lead: [81, 0, 84, 81, 88, 0, 84, 81, 80, 0, 83, 80, 87, 0, 83, 80], leadType: 'square', leadDur: 0.1, leadVol: 0.04,
     twinkle: [93, 96], twinkleCluster: true,
   },
-  { // FANTASY (mario skin): original bouncy storybook-platformer romp — C–Am–F–G oom-pah
+  { // FANTASY skin: original bouncy storybook-platformer romp — C–Am–F–G oom-pah
     name: 'FANTASY', stepMs: 150, drone: false, skin: 'mario',
     bass: [48, 55, 48, 55, 45, 52, 45, 52, 41, 48, 41, 48, 43, 50, 43, 50], bassType: 'triangle', bassDur: 0.13, bassVol: 0.05,
     lead: [72, 76, 79, 0, 76, 72, 69, 0, 77, 81, 84, 0, 79, 74, 67, 0], leadType: 'square', leadDur: 0.12, leadVol: 0.04,
@@ -4469,7 +4902,6 @@ if (state.musicOn) {
   // private Cloudflare Worker (cloudflare-worker.js) handles it first — locked to
   // this site's origin and to Yahoo only. A public proxy is the offline-safe
   // fallback; if both fail the lab shows labelled synthetic data.
-  const OWN_PROXY = 'https://octrovebox-proxy.nightshifter.workers.dev/?url=';  // private Cloudflare Worker
   const PROXIES = [OWN_PROXY, 'https://corsproxy.io/?url='];
 
   // two markets: gold & precious metals (USD) and Indonesia / IHSG (IDR).
@@ -5117,7 +5549,7 @@ const deepBgm = (function () {
   return { start, stop, setFloor };
 })();
 
-/* ---------------- FLOOR 2 — Investment Floor (Harvest-Moon farm) ---------------- */
+/* ---------------- FLOOR 2 — Investment Floor (farm) ---------------- */
 (function investmentFloor() {
   const form = document.getElementById('farmForm');
   const field = document.getElementById('farmField');
@@ -5451,7 +5883,7 @@ function payoffPlan(debts, budget, strategy) {
 
 /* dismiss the power-tool modals on backdrop tap or Escape */
 (function toolOverlayDismiss() {
-  const ovs = ['importOverlay'].map((id) => document.getElementById(id)).filter(Boolean);
+  const ovs = ['importOverlay', 'memOverlay', 'curOverlay'].map((id) => document.getElementById(id)).filter(Boolean);
   ovs.forEach((ov) => ov.addEventListener('click', (e) => { if (e.target === ov) ov.hidden = true; }));
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') ovs.forEach((ov) => { ov.hidden = true; }); });
 })();
@@ -5495,4 +5927,55 @@ function payoffPlan(debts, budget, strategy) {
   let start = 'home';
   try { start = localStorage.getItem(KEY) || 'home'; } catch (e) {}
   setTab(start, false);
+})();
+
+/* ============================================================
+   BACK BUTTON — Back closes the top window, then returns to HOME,
+   and only then leaves the app. Each thing that can be backed out
+   of owns one history entry; sync() keeps the two counts equal.
+============================================================ */
+(function backButton() {
+  const el = (id) => document.getElementById(id);
+  const win = (id, close) => ({ count: () => (el(id).hidden ? 0 : 1), close });
+  const screen = document.querySelector('.screen');
+  // top layer first
+  const LAYERS = [
+    { count: () => (lockOpen() && lock.mode !== 'unlock' ? 1 : 0), close: () => lockKey('cancel') },
+    { count: () => (el('onboardOverlay').hidden ? 0 : obIdx), close: () => els.obBack.click() },
+    win('curOverlay', closeCurrency),
+    win('memOverlay', closeMemCard),
+    win('importOverlay', () => el('importClose').click()),
+    win('calOverlay', () => { el('calOverlay').hidden = true; }),
+    win('recapOverlay', closeRecap),
+    win('deepOverlay', () => el('deepExit').click()),
+    { count: () => (screen.dataset.tab === 'home' ? 0 : 1), close: () => window.goToTab('home') },
+  ];
+  const open = () => LAYERS.reduce((n, l) => n + l.count(), 0);
+  const saved = () => Number(history.state && history.state.octro) || 0;
+  let depth = saved(), moving = 0;
+
+  function sync() {
+    if (moving) return;
+    const want = open();
+    if (want > depth) {
+      // Chrome skips entries added without a tap, so wait for the first one
+      if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
+      while (depth < want) history.pushState({ octro: ++depth }, '');
+    } else if (want < depth) {
+      moving = setTimeout(() => { moving = 0; depth = saved(); }, 600);   // in case go() has nowhere to go
+      history.go(want - depth);
+    }
+  }
+  window.addEventListener('popstate', () => {
+    depth = saved();
+    if (moving) { clearTimeout(moving); moving = 0; sync(); return; }
+    for (let i = 0; i < 20 && open() > depth; i++) LAYERS.find((l) => l.count()).close();
+    sync();
+  });
+  const watch = new MutationObserver(sync);
+  ['lockOverlay', 'onboardOverlay', 'curOverlay', 'memOverlay', 'importOverlay', 'calOverlay', 'recapOverlay', 'deepOverlay']
+    .forEach((id) => watch.observe(el(id), { attributes: true, attributeFilter: ['hidden'] }));
+  watch.observe(screen, { attributes: true, attributeFilter: ['data-tab'] });
+  document.addEventListener('click', () => setTimeout(sync, 0));   // onboarding steps, and the first tap
+  sync();
 })();
