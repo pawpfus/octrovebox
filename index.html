@@ -27,7 +27,7 @@
   <link rel="preload" href="fonts/press-start-2p-latin.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="fonts/vt323-latin.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="fonts/octro-pixels.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="styles.css?v=203" />
+  <link rel="stylesheet" href="styles.css?v=204" />
 </head>
 
 <body>
@@ -102,7 +102,6 @@
             <button type="button" class="mini-btn hud-home" id="editStartBtn" title="Set starting balance">START ✎</button>
           </div>
           <span class="stat-value" id="balanceValue">Rp0</span>
-          <span class="stat-foot hud-home" id="balanceFoot">PRESS START</span>
         </div>
         <div class="hud-cell income">
           <div class="hud-label"><span class="stat-label">▲ INCOME</span></div>
@@ -144,11 +143,11 @@
         <span class="oracle-portrait"><svg class="orb-pix" viewBox="0 0 22 22" shape-rendering="crispEdges" aria-hidden="true"><g fill="#7f63cf"><rect x="9" y="2" width="4" height="1"/><rect x="7" y="3" width="8" height="1"/><rect x="6" y="4" width="10" height="1"/><rect x="5" y="5" width="12" height="2"/><rect x="4" y="7" width="14" height="3"/><rect x="5" y="10" width="12" height="2"/><rect x="6" y="12" width="10" height="1"/><rect x="7" y="13" width="8" height="1"/></g><g fill="#5a3fa6"><rect x="12" y="8" width="6" height="2"/><rect x="11" y="10" width="6" height="2"/><rect x="9" y="12" width="7" height="1"/><rect x="8" y="13" width="7" height="1"/></g><g fill="#e8ddff"><rect x="7" y="4" width="3" height="1"/><rect x="6" y="5" width="2" height="2"/></g><g fill="#ffd23f"><rect x="9" y="14" width="4" height="1"/><rect x="7" y="15" width="8" height="1"/><rect x="6" y="16" width="10" height="1"/></g><rect x="7" y="17" width="8" height="1" fill="#c9872a"/></svg></span>
         <div class="oracle-bubble">
           <h2 class="oracle-name">THE ORACLE</h2>
-          <p class="oracle-text" id="oracleText">Consulting the money spirits…</p>
+          <p class="oracle-text" id="oracleText">…</p>
         </div>
         <span class="oracle-more" id="oracleMore" hidden>▼</span>
       </div>
-      <p class="oracle-note">★ EDUCATIONAL ONLY — NOT FINANCIAL ADVICE</p>
+      <p class="oracle-note">NOT FINANCIAL ADVICE</p>
     </section>
 
     <!-- ===== FIRST QUESTS — one-time coaching board for brand-new players ===== -->
@@ -182,11 +181,11 @@
         <form id="txForm" autocomplete="off">
           <label class="field">
             <span class="field-label">QUEST NAME</span>
-            <input type="text" id="descInput" maxlength="28" placeholder="e.g. SLAYED GROCERIES" required />
+            <input type="text" id="descInput" maxlength="28" placeholder="e.g. GROCERIES" required />
           </label>
 
           <label class="field">
-            <span class="field-label">GOLD AMOUNT</span>
+            <span class="field-label">AMOUNT</span>
             <div class="amount-wrap">
               <span class="dollar">Rp</span>
               <input type="number" id="amountInput" min="0.01" step="0.01" placeholder="0.00" required />
@@ -222,9 +221,9 @@
             <span class="field-label">🔁 REPEAT</span>
             <div class="select-wrap">
               <select id="repeatInput">
-                <option value="off">DON'T REPEAT</option>
-                <option value="weekly">EVERY WEEK</option>
-                <option value="monthly">EVERY MONTH</option>
+                <option value="off">OFF</option>
+                <option value="weekly">WEEKLY</option>
+                <option value="monthly">MONTHLY</option>
               </select>
             </div>
           </label>
@@ -265,7 +264,7 @@
         <ul class="tx-list" id="txList"></ul>
         <div class="empty-state" id="emptyState">
           <span class="empty-art">[ · _ · ]</span>
-          <p>NO QUESTS YET.<br />ADD YOUR FIRST ENTRY!</p>
+          <p>NO ENTRIES</p>
         </div>
       </section>
     </div>
@@ -275,7 +274,7 @@
       <h2 class="panel-title">SPENDING MAP</h2>
       <div class="cat-bars" id="catBars"></div>
       <div class="empty-state small" id="catEmpty">
-        <p>NO SPENDING DATA. GO EARN SOME GOLD!</p>
+        <p>NO SPENDING YET</p>
       </div>
     </section>
 
@@ -295,7 +294,7 @@
     <!-- ===== WORLD MAP — MONTH HISTORY ===== -->
     <section class="panel chart-panel" data-screen="map">
       <div class="log-head">
-        <h2 class="panel-title">WORLD MAP · 6-MONTH HISTORY</h2>
+        <h2 class="panel-title">6-MONTH HISTORY</h2>
         <div class="chart-legend">
           <span class="lg lg-in">▲ EARN</span>
           <span class="lg lg-out">▼ SPEND</span>
@@ -314,11 +313,11 @@
       <div class="boss-stage">
         <span class="goal-chest" id="goalChest">🗝️</span>
         <div class="bar-info">
-          <div class="bar-name" id="goalName">NO ACTIVE QUEST</div>
+          <div class="bar-name" id="goalName">NO GOAL YET</div>
           <div class="hpbar">
             <span class="hpbar-track"><span class="xpbar-fill" id="goalFill"></span></span>
           </div>
-          <div class="bar-text" id="goalText">SET A SAVINGS GOAL TO BEGIN</div>
+          <div class="bar-text" id="goalText"></div>
         </div>
       </div>
 
@@ -343,9 +342,9 @@
       </button>
       <div class="nest-body" id="nestBody" hidden>
         <div class="jars-list" id="jarsList"></div>
-        <div class="jars-empty" id="jarsEmpty">Split your quest into sinking funds — add one below. 💰</div>
+        <div class="jars-empty" id="jarsEmpty">A separate pot for each goal.</div>
         <form class="jar-form" id="jarForm" autocomplete="off">
-          <input type="text" id="jarName" maxlength="18" placeholder="SINKING FUND NAME (e.g. VACATION)" required />
+          <input type="text" id="jarName" maxlength="18" placeholder="e.g. VACATION" required />
           <div class="jar-amt"><span class="dollar2" id="jarCcy">Rp</span><input type="number" id="jarTarget" min="1" step="0.01" placeholder="TARGET" required /></div>
           <button type="submit" class="jar-add">＋ ADD</button>
         </form>
@@ -362,11 +361,11 @@
       <div class="boss-stage">
         <span class="boss-sprite" id="bossSprite">👾</span>
         <div class="bar-info">
-          <div class="bar-name" id="bossName">NO BUDGET SET</div>
+          <div class="bar-name" id="bossName">NO BUDGET YET</div>
           <div class="hpbar">
             <span class="hpbar-track"><span class="hpbar-fill" id="hpFill"></span></span>
           </div>
-          <div class="bar-text" id="hpText">SET A MONTHLY LIMIT TO SPAWN THE BOSS</div>
+          <div class="bar-text" id="hpText"></div>
         </div>
       </div>
 
@@ -387,7 +386,7 @@
       <div class="mboss-body" id="mbossBody" hidden>
         <div class="mboss-list" id="mbossList"></div>
         <div class="empty-state small" id="mbossEmpty">
-          <p>NO CATEGORY LIMITS YET.<br />ASSIGN A MINI-BOSS BELOW!</p>
+          <p>NO CATEGORY LIMITS YET</p>
         </div>
         <div class="editor mboss-editor" id="catBudgetEditor">
           <div class="select-wrap mboss-select"><select id="catBudgetSelect"></select></div>
@@ -401,7 +400,7 @@
       <div class="ailments-block" id="ailmentsPanel" hidden>
         <div class="ailments-divider">⚠ STATUS AILMENTS</div>
         <div class="status-ailments" id="statusAilments" aria-live="polite"></div>
-        <p class="ailments-hint">Bad money habits inflict RPG debuffs. Clear the cause to cure them.</p>
+        <p class="ailments-hint" id="ailmentsHint"></p>
       </div>
     </div>
 
@@ -427,7 +426,7 @@
         <span class="qb-seal">📯</span>
         <span class="qb-text">
           <span class="qb-title">⚜ QUEST BOARD ⚜</span>
-          <span class="qb-sub" id="questProgress">THE GUILD AWAITS</span>
+          <span class="qb-sub" id="questProgress"></span>
         </span>
         <span class="qb-arrow" id="questArrow">▼</span>
       </button>
@@ -436,16 +435,16 @@
           <button type="button" class="chest-btn" id="chestBtn">🎁</button>
           <div class="bar-info">
             <div class="chest-streak" id="chestStreak">NO STREAK</div>
-            <div class="chest-say" id="chestSay">Tap to open today's chest!</div>
+            <div class="chest-say" id="chestSay">TAP TO OPEN</div>
           </div>
         </div>
           <div class="bounty-block">
           <div class="bounty-head">
             <span class="bounty-title">⚔ WEEKLY BOUNTIES</span>
-            <span class="bounty-reset" id="bountyReset">RESETS IN —</span>
+            <span class="bounty-reset" id="bountyReset"></span>
           </div>
           <div class="bounty-grid" id="bountyList"></div>
-          <div class="bounty-reward" id="bountyReward">CLEAR ALL 3 FOR A REWARD</div>
+          <div class="bounty-reward" id="bountyReward"></div>
         </div>
         <button type="button" class="deeds-toggle" id="deedsToggle">
           <span class="dt-title">📜 DEEDS</span>
@@ -463,7 +462,7 @@
         <span class="vault-dial" id="guildDial">🛡</span>
         <span class="qb-text">
           <span class="vault-title">🛡 THE GUILD 🛡</span>
-          <span class="vault-sub" id="guildSub">SOLO PLAY — TAP TO FORM A PARTY</span>
+          <span class="vault-sub" id="guildSub">ONE PLAYER</span>
         </span>
         <span class="qb-arrow" id="guildArrow">▼</span>
       </button>
@@ -480,13 +479,13 @@
               <input type="text" id="guildP2" maxlength="14" placeholder="PLAYER 2" />
             </label>
           </div>
-          <button type="button" class="mini-save guild-save" id="guildSave">SAVE ROSTER</button>
+          <button type="button" class="mini-save guild-save" id="guildSave">SAVE</button>
         </div>
         <div class="guild-dash" id="guildDash" hidden>
           <div class="guild-team" id="guildTeam"></div>
           <div class="guild-cards" id="guildCards"></div>
         </div>
-        <span class="fx-hint">Two players share this device. Tap the PLAYER tag at the top to switch who's logging — every entry is tagged to them.</span>
+        <span class="fx-hint">Tap the PLAYER tag at the top to switch players.</span>
       </div>
     </section>
 
@@ -496,7 +495,7 @@
         <span class="vault-dial" id="vaultDial">🔒</span>
         <span class="qb-text">
           <span class="vault-title">▚ THE VAULT ▞</span>
-          <span class="vault-sub" id="vaultSub">SEALED — TAP TO UNLOCK</span>
+          <span class="vault-sub">SKINS &amp; SOUND</span>
         </span>
         <span class="qb-arrow" id="vaultArrow">▼</span>
       </button>
@@ -510,9 +509,8 @@
         </div>
         <label class="vol-row"><span>SOUND VOLUME</span><input type="range" id="sfxVol" min="1" max="10" step="1" value="7" /></label>
         <label class="vol-row"><span>MUSIC VOLUME</span><input type="range" id="musicVol" min="1" max="10" step="1" value="7" /></label>
-        <div class="vault-section">✨ EFFECTS</div>
         <button type="button" class="mute-btn fx-btn" id="fxBtn">✨ EFFECTS: AUTO</button>
-        <span class="fx-hint">AUTO follows your device's reduce-motion · ON forces rain/snow/stars · OFF disables them</span>
+        <span class="fx-hint">AUTO follows your device's motion setting</span>
       </div>
     </section>
 
@@ -528,7 +526,7 @@
       </button>
       <div class="vault-scroll" id="optScroll" hidden>
         <button type="button" class="submit-btn install-btn" id="installBtn" hidden>📲 INSTALL APP</button>
-        <p class="install-done" id="installDone" hidden>✓ INSTALLED — LAUNCH FROM YOUR HOME SCREEN</p>
+        <p class="install-done" id="installDone" hidden>✓ INSTALLED</p>
 
         <label class="field opt-field">
           <span class="field-label">💱 CURRENCY</span>
@@ -550,7 +548,7 @@
 
     <footer class="foot">
       <a class="foot-link" href="privacy.html">PRIVACY POLICY</a>
-      <span class="copyright">© 200X OCTROVEBOX · INSERT COIN</span>
+      <span class="copyright">© OCTROVEBOX</span>
     </footer>
   </div>
 
@@ -579,11 +577,10 @@
     <div class="tool-card" role="dialog" aria-modal="true" aria-labelledby="memTitle">
       <button type="button" class="tool-close" id="memClose" aria-label="Close">✕</button>
       <h2 class="tool-title" id="memTitle">💾 MEMORY CARD</h2>
-      <p class="tool-sub">Save everything to a slot, and load it back whenever you need it.</p>
       <div class="mem-slots" id="memSlots"></div>
       <div class="mem-file">
         <h3 class="tool-title">📂 BACKUP FILE</h3>
-        <p class="tool-sub">Slots live in this browser. If you clear its data or lose this device, they are lost too. A file you keep somewhere else is your real backup.</p>
+        <p class="tool-sub">Slots are lost if you clear this browser or lose the device. Keep a file somewhere else.</p>
         <div class="mem-acts">
           <button type="button" class="mem-btn" id="backupBtn">SAVE TO FILE</button>
           <button type="button" class="mem-btn" id="restoreBtn">LOAD FROM FILE</button>
@@ -604,9 +601,9 @@
       <p class="tool-sub cur-note" id="curNote" aria-live="polite"></p>
       <p class="cur-preview" id="curPreview"></p>
       <button type="button" class="mem-btn main" id="curConvert">CONVERT AMOUNTS</button>
-      <p class="tool-sub">Uses this one rate for every entry, old ones too. Amounts are rounded, so save to a Memory Card slot first if you may want to go back.</p>
+      <p class="tool-sub">One rate for every entry, rounded. Save to a Memory Card slot first if you may want to go back.</p>
       <button type="button" class="mem-btn" id="curKeep">KEEP THE SAME NUMBERS</button>
-      <p class="tool-sub">Only the symbol changes. Use this if the wrong currency was set from the start.</p>
+      <p class="tool-sub">Only the symbol changes.</p>
     </div>
   </div>
 
@@ -614,13 +611,13 @@
     <div class="tool-card import-card">
       <button type="button" class="tool-close" id="importClose">✕</button>
       <div class="tool-title">📥 IMPORT STATEMENT</div>
-      <p class="tool-sub">Paste a bank / e-wallet CSV, or choose a file. Everything stays on this device.</p>
+      <p class="tool-sub">From your bank or e-wallet. It stays on this device.</p>
 
       <div class="import-input" id="importInput">
-        <textarea id="importText" rows="5" placeholder="Paste CSV rows here…  (date, amount, description)"></textarea>
+        <textarea id="importText" rows="5" placeholder="Paste CSV: date, amount, description"></textarea>
         <div class="import-actions">
           <label class="tool-btn file-btn">📂 CHOOSE FILE<input type="file" id="importFile" accept=".csv,.txt,text/csv,text/plain" hidden /></label>
-          <button type="button" class="tool-btn primary" id="importDetect">DETECT &amp; PREVIEW ⮞</button>
+          <button type="button" class="tool-btn primary" id="importDetect">PREVIEW ⮞</button>
         </div>
         <div class="import-hint" id="importHint" hidden></div>
       </div>
@@ -668,7 +665,7 @@
       <div class="recap-month" id="recapMonth">MONTH</div>
       <div class="recap-grade" id="recapGrade">A</div>
       <div class="recap-rows" id="recapRows"></div>
-      <div class="recap-foot">SCREENSHOT TO SHARE · OCTROVEBOX</div>
+      <div class="recap-foot">OCTROVEBOX</div>
     </div>
   </div>
 
@@ -710,7 +707,7 @@
         <button type="button" class="io-btn ob-back" id="obBack" hidden>◀ BACK</button>
         <button type="button" class="submit-btn ob-next" id="obNext">NEXT ▶</button>
       </div>
-      <button type="button" class="ob-sample" id="obSample" hidden>🎁 LOAD SAMPLE DATA TO EXPLORE</button>
+      <button type="button" class="ob-sample" id="obSample" hidden>🎁 TRY SAMPLE DATA</button>
     </div>
   </div>
 
@@ -727,7 +724,7 @@
   <div class="deep-overlay floor-trading" id="deepOverlay" hidden role="dialog" aria-label="The Deep">
     <div class="deep-hud">
       <span class="dh-title" id="deepTitle">≈ THE DEEP ≈</span>
-      <button type="button" class="dh-exit" id="deepExit" title="Surface — leave the deep">✕ SURFACE</button>
+      <button type="button" class="dh-exit" id="deepExit" title="Leave">✕ SURFACE</button>
     </div>
 
     <!-- elevator: pick a floor to descend to -->
@@ -741,7 +738,7 @@
       <!-- FLOOR 1 — Trading Floor (paper-trading bots) -->
       <section class="deep-floor" id="floorTrading">
         <div class="bot-panel">
-          <p class="bot-sub">Backtest trading bots on <b>real</b> market data. Paper only — no real money, no orders.</p>
+          <p class="bot-sub">Test trading bots on real prices. <b>No real money, no orders.</b></p>
           <div class="bot-controls">
             <div class="select-wrap"><select id="botMarket" aria-label="Market"></select></div>
             <div class="select-wrap"><select id="botCoin" aria-label="Instrument"></select></div>
@@ -767,14 +764,14 @@
             <div class="bot-risk" id="botRisk"></div>
             <div class="bot-log" id="botLog"></div>
           </div>
-          <p class="bot-foot">🪙 Gold/metals &amp; 📈 IHSG: Yahoo Finance (via proxy) · Educational simulation, not financial advice.</p>
+          <p class="bot-foot">Prices: Yahoo Finance · Not financial advice</p>
         </div>
       </section>
 
       <!-- FLOOR 2 — Investment Floor (farm) -->
       <section class="deep-floor" id="floorInvest" hidden>
         <div class="farm-panel">
-          <p class="farm-sub">Plant your <b>real</b> holdings. The greener your gains, the lusher the farm grows. 🌾</p>
+          <p class="farm-sub">Track what you own. You enter the values yourself.</p>
           <div class="farm-field" id="farmField"></div>
           <div class="farm-summary" id="farmSummary"></div>
           <form class="farm-form" id="farmForm" autocomplete="off">
@@ -791,26 +788,25 @@
             <button type="submit" class="farm-add" id="farmAdd">🌱 PLANT</button>
           </form>
           <div class="farm-list" id="farmList"></div>
-          <p class="farm-foot">🌻 You enter your own asset values — nothing is fetched or traded. Educational only, not financial advice.</p>
         </div>
       </section>
 
       <!-- FLOOR 3 — Debt Dungeon (deepest, darkest) -->
       <section class="deep-floor" id="floorDebt" hidden>
         <div class="dungeon-panel">
-          <p class="dungeon-sub">The lowest floor. Each debt is a <b>monster</b> guarding the dark. Send a payment to strike it down — clear the floor when its HP hits zero. ☠</p>
+          <p class="dungeon-sub">Each debt is a <b>monster</b>. Payments bring down its HP.</p>
           <div class="dungeon-floors" id="dungeonFloors"></div>
           <div class="dungeon-empty" id="dungeonEmpty">
             <span class="de-art">🕯️ · · · 🕯️</span>
-            <p>NO MONSTERS YET.<br />SUMMON A DEBT TO BATTLE BELOW.</p>
+            <p>NO DEBTS</p>
           </div>
 
           <!-- ⚔ BATTLE PLAN — snowball vs avalanche payoff strategist -->
           <div class="battle-plan" id="battlePlan" hidden>
             <div class="bp-head">⚔ BATTLE PLAN</div>
-            <p class="bp-sub">How much can you throw at debt each month? I'll plot the fastest route to zero.</p>
+            <p class="bp-sub">How much can you pay each month?</p>
             <div class="bp-controls">
-              <div class="debt-amt"><span class="dollar2" id="bpCcy">Rp</span><input type="number" id="bpBudget" min="0" step="0.01" placeholder="MONTHLY WAR CHEST" /></div>
+              <div class="debt-amt"><span class="dollar2" id="bpCcy">Rp</span><input type="number" id="bpBudget" min="0" step="0.01" placeholder="PER MONTH" /></div>
               <button type="button" class="bp-run" id="bpRun">📜 PLAN</button>
             </div>
             <div class="bp-result" id="bpResult"></div>
@@ -829,13 +825,13 @@
             <div class="debt-amt debt-amt-half"><span class="dollar2">Rp</span><input type="number" id="debtMin" min="0" step="0.01" placeholder="MIN/MO (opt)" /></div>
             <button type="submit" class="debt-add" id="debtAdd">👹 SUMMON</button>
           </form>
-          <p class="dungeon-foot">🗡️ A debt tracker, separate from your Quest Log. Educational only, not financial advice.</p>
+          <p class="dungeon-foot">Payments here are not added to your Quest Log · Not financial advice</p>
         </div>
       </section>
     </div>
   </div>
 
-  <script src="app.js?v=195"></script>
+  <script src="app.js?v=196"></script>
 </body>
 
 </html>

@@ -256,7 +256,7 @@ let catTouched = false; // did the user manually pick a category? (stops auto-ca
 const $ = (id) => document.getElementById(id);
 const els = {
   balance: $('balanceValue'), income: $('incomeValue'), expense: $('expenseValue'),
-  balanceFoot: $('balanceFoot'), balanceCard: document.querySelector('.balance'),
+  balanceCard: document.querySelector('.balance'),
   streak: $('streakDisplay'),
   form: $('txForm'), desc: $('descInput'), amount: $('amountInput'), category: $('categoryInput'),
   catAutoHint: $('catAutoHint'),
@@ -302,7 +302,7 @@ const els = {
   // chest + themes
   chestBtn: $('chestBtn'), chestStreak: $('chestStreak'), chestSay: $('chestSay'),
   themeGrid: $('themeGrid'),
-  vaultToggle: $('vaultToggle'), vaultScroll: $('vaultScroll'), vaultDial: $('vaultDial'), vaultSub: $('vaultSub'),
+  vaultToggle: $('vaultToggle'), vaultScroll: $('vaultScroll'), vaultDial: $('vaultDial'),
   optToggle: $('optToggle'), optScroll: $('optScroll'),
   // monthly recap
   recapBtn: $('recapBtn'), recapOverlay: $('recapOverlay'), recapClose: $('recapClose'),
@@ -778,7 +778,6 @@ function renderStats(prevLevel) {
   animateValue(els.balance, prevStat.balance, balance); prevStat.balance = balance;
   els.balanceCard.classList.toggle('negative', balance < 0);
 
-  els.balanceFoot.textContent = balance >= 0 ? 'KEEP GOING!' : 'GAME OVER?';
 
   const level = levelFor(totalXp());
   els.streak.textContent = 'LV.' + level;
@@ -794,7 +793,7 @@ function renderStats(prevLevel) {
 
   if (prevLevel !== undefined && level > prevLevel) {
     sfx.levelup();
-    showToast('🍄 LEVEL UP! YOU REACHED LV.' + level);
+    showToast('🍄 LEVEL UP! LV.' + level);
     levelUpPop();
   }
 }
@@ -910,11 +909,11 @@ function renderBudget() {
   if (!state.budget) {
     els.bossPanel.classList.remove('enraged');
     els.bossSprite.textContent = '👾';
-    els.bossName.textContent = 'NO BUDGET SET';
+    els.bossName.textContent = 'NO BUDGET YET';
     els.hpFill.className = 'hpbar-fill';
     els.hpFill.style.width = '0%';
     els.hpText.className = 'bar-text';
-    els.hpText.textContent = 'SET A MONTHLY LIMIT TO SPAWN THE BOSS';
+    els.hpText.textContent = '';
     return;
   }
 
@@ -931,7 +930,7 @@ function renderBudget() {
     text = 'OVER BUDGET BY ' + fmt(Math.abs(remaining));
   } else if (pct <= 20) {
     cls = 'hp-danger'; sprite = '😡'; name = 'THE SPEND DRAGON';
-    text = fmt(remaining) + ' HP LEFT — DANGER!';
+    text = fmt(remaining) + ' LEFT';
   } else if (pct <= 50) {
     cls = 'hp-warn'; sprite = '😈'; name = 'THE SPEND DRAGON';
     text = fmt(remaining) + ' / ' + fmt(state.budget) + ' LEFT';
@@ -950,7 +949,7 @@ function renderBudget() {
   // one-shot roar when first crossing over budget
   if (over && !state.budgetBreached) {
     state.budgetBreached = true; save();
-    sfx.roar(); showToast('💀 BUDGET BROKEN! THE BOSS BREAKS FREE!');
+    sfx.roar(); showToast('💀 OVER BUDGET!');
   } else if (!over && state.budgetBreached) {
     state.budgetBreached = false; save();
   }
@@ -1369,10 +1368,10 @@ function renderGoal() {
   if (!state.goal) {
     els.goalPanel.classList.remove('complete');
     els.goalChest.textContent = '🗝️';
-    els.goalName.textContent = 'NO ACTIVE QUEST';
+    els.goalName.textContent = 'NO GOAL YET';
     els.goalFill.style.width = '0%';
     els.goalText.className = 'bar-text';
-    els.goalText.textContent = 'SET A SAVINGS GOAL TO BEGIN';
+    els.goalText.textContent = '';
     scene.set(0, false);
     renderGoalCoop(false);
     return;
@@ -1420,7 +1419,7 @@ function renderPlayerTag() {
 // household dashboard: per-player earned/spent/net + who's carrying the team
 function renderGuild() {
   const on = guildOn();
-  if (els.guildSub) els.guildSub.textContent = on ? 'PARTY OF TWO — TRACKING TOGETHER' : 'SOLO PLAY — TAP TO FORM A PARTY';
+  if (els.guildSub) els.guildSub.textContent = on ? 'TWO PLAYERS' : 'ONE PLAYER';
   if (els.guildSetup) els.guildSetup.hidden = !on;
   if (!els.guildDash) return;
   if (!on) { els.guildDash.hidden = true; return; }
@@ -1474,7 +1473,7 @@ function renderMiniBosses() {
   // keep the collapsed header informative (how many limits, any over budget)
   if (els.mbossSub) {
     const over = entries.filter(([id, lim]) => catSpend(id) > lim).length;
-    els.mbossSub.textContent = !entries.length ? 'PER-CATEGORY LIMITS'
+    els.mbossSub.textContent = !entries.length ? ''
       : entries.length + ' LIMIT' + (entries.length > 1 ? 'S' : '') + (over ? ' · ' + over + ' OVER' : '');
   }
 
@@ -1571,40 +1570,28 @@ function renderChart() {
 
 /* ---------------- THE ORACLE (educational tips from your data) ---------------- */
 const EDU_TIPS = [
-  '💡 Gold is a classic hedge against inflation and market crashes — many investors keep 5–10% of their portfolio in it.',
-  '💡 Stocks have historically grown over the long run. "Time in the market" usually beats "timing the market".',
-  '💡 Dollar-cost averaging — investing a fixed amount on a regular schedule — smooths out the market\'s ups and downs.',
-  '💡 Diversify: don\'t keep all your gold in one chest. Spread across stocks, bonds, gold, and cash.',
-  '💡 Build a 3–6 month emergency fund BEFORE putting money into riskier assets like stocks.',
-  '💡 Pay off high-interest debt first — clearing a 20% card is a guaranteed 20% "return".',
-  '💡 Index funds let you own a slice of hundreds of companies at once, with low fees — popular for beginners.',
-  '💡 Only invest money you won\'t need for 5+ years in stocks; keep short-term savings in cash or gold.',
-  '💡 Gold pays no dividends or interest — it\'s a store of value, not an income source. Balance it with assets that grow.',
+  '💡 Pay off high-interest debt first. Clearing a 20% card is like a sure 20% return.',
+  '💡 Build a 3–6 month emergency fund before buying riskier assets like stocks.',
+  '💡 Invest a fixed amount on a regular schedule to smooth out ups and downs.',
+  '💡 Diversify: spread across stocks, bonds, gold and cash.',
+  '💡 Index funds own hundreds of companies at once, with low fees.',
+  '💡 Only put money in stocks that you won\'t need for 5+ years.',
+  '💡 Gold can hedge inflation, but it pays no interest or dividends.',
+  '💡 Idle cash loses value to inflation every year.',
+  // the player's own line: keep the wording
   '💡 All good until our daily caffeine spending & government boondoggle foreshadows doom.',
-  '💡 The 50/30/20 rule: 50% needs, 30% wants, 20% savings — a simple map to start your quest.',
-  '💡 Automate the win: schedule a savings transfer on payday, so saving happens before spending can.',
-  '💡 Inflation is a silent boss battle — idle cash loses HP every year. Make long-term money work.',
-  '💡 An emergency fund isn\'t an investment — it\'s armor. Keep it boring, liquid, and reachable.',
-  '💡 Track first, judge later: a month of honest logging beats a year of guessing.',
-  '💡 Needs vs wants: sleep 24 hours on any "want" bigger than your daily budget — most cravings quietly fade.',
-  '💡 A rupiah saved beats a rupiah earned — saving skips the tax and effort that earning costs you.',
-  '💡 Audit subscriptions monthly. The quietest boss is the one that auto-renews while you sleep.',
-  '💡 Keep at least one month of expenses in instant-access cash before chasing higher returns.',
-  '💡 Pay yourself first: treat savings like a fixed bill, not whatever happens to be left over.',
-  '💡 Lifestyle creep is the stealth boss — when income rises, bank the raise before your spending learns about it.',
-  // — inspired by "The Psychology of Money" (Morgan Housel)
-  '📖 Wealth is the money you DON\'T spend — the car not bought, the upgrade skipped. It\'s invisible by nature, which is exactly why it\'s so easy to undervalue.',
-  '📖 Your savings RATE matters more than your income or your returns. You can build wealth on a modest salary, or stay broke on a huge one.',
-  '📖 Know your "enough." Without it the goalposts move forever, and you risk what you have and need for what you don\'t.',
-  '📖 The biggest dividend money pays is control over your time. That freedom is the highest form of wealth.',
-  '📖 Save even with no goal in mind. Plain savings buy you options, flexibility, and time to wait for better opportunities.',
-  '📖 Pick a plan you can actually stick with. A "reasonable" strategy you keep beats an "optimal" one you abandon in a panic.',
-  '📖 Leave room for error. The single biggest point of failure is needing everything to go right — a margin of safety keeps you in the game.',
-  '📖 Getting wealthy and staying wealthy are different skills: one rewards optimism and risk, the other humility and frugality.',
-  '📖 Happiness is results minus expectations. If your lifestyle climbs as fast as your income, you never actually feel ahead.',
-  '📖 Compounding rewards patience, not intensity. The real magic isn\'t huge returns — it\'s good-enough returns left uninterrupted for a very long time.',
-  '📖 Luck and risk are siblings. Don\'t judge your money moves only by the outcome — a good decision can still get an unlucky result.',
-  '📖 Nobody is crazy with money. Everyone\'s choices make sense given the life and era they\'ve lived through — including yours.',
+  '💡 The 50/30/20 rule: 50% needs, 30% wants, 20% savings.',
+  '💡 Schedule a savings transfer on payday, before you spend.',
+  '💡 Wait 24 hours before buying any big "want".',
+  '💡 Check your subscriptions every month.',
+  '💡 When your income rises, save the raise first.',
+  // inspired by "The Psychology of Money" (Morgan Housel)
+  '📖 Wealth is the money you don\'t spend.',
+  '📖 Your savings rate matters more than your income.',
+  '📖 Know how much is enough.',
+  '📖 A plan you can stick with beats a perfect one you abandon.',
+  '📖 Leave room for error.',
+  '📖 Compounding rewards patience, not big returns.',
 ];
 
 function distinctMonths() {
@@ -1621,20 +1608,19 @@ function oracleTips() {
   forecastProphecies().forEach((p) => tips.push(p));
 
   if (state.transactions.length === 0) {
-    tips.push('🔮 Add your income and expenses, and I\'ll reveal personalised money insights here.');
+    tips.push('🔮 Log your income and expenses to get tips here.');
   }
 
   if (income > 0) {
     const rate = Math.round(((income - expense) / income) * 100);
-    if (rate < 0) tips.push('⚠ You\'re spending more than you earn. Trim expenses before thinking about investing.');
-    else if (rate < 10) tips.push('You\'re saving ' + rate + '% of your income. Aim for 20%+ to build wealth faster.');
-    else if (rate < 20) tips.push('Solid ' + rate + '% savings rate! Push toward 20% and invest the surplus.');
-    else tips.push('🔥 Great ' + rate + '% savings rate! Consider investing the surplus (index funds, gold) for long-term growth.');
+    if (rate < 0) tips.push('⚠ You\'re spending more than you earn.');
+    else if (rate < 20) tips.push('You\'re saving ' + rate + '% of your income. Aim for 20%.');
+    else tips.push('🔥 You\'re saving ' + rate + '% of your income.');
 
     // specific target: how much to trim to reach a 20% savings rate
     if (rate >= 0 && rate < 20) {
       const cut = expense - income * 0.8;
-      if (cut > 0) tips.push('💸 To hit a 20% savings rate, trim about ' + fmt(cut) + ' from your total spending.');
+      if (cut > 0) tips.push('💸 To save 20%, spend ' + fmt(cut) + ' less.');
     }
   }
 
@@ -1645,8 +1631,8 @@ function oracleTips() {
   const lastSpend = monthTotals(lm.getFullYear(), lm.getMonth()).expense;
   if (lastSpend > 0 && curSpend > 0) {
     const diff = Math.round(((curSpend - lastSpend) / lastSpend) * 100);
-    if (diff > 5) tips.push('📈 Spending is up ' + diff + '% vs last month (' + fmt(curSpend) + ' vs ' + fmt(lastSpend) + '). Watch the leaks.');
-    else if (diff < -5) tips.push('📉 Nice — spending is down ' + Math.abs(diff) + '% vs last month. Bank the difference!');
+    if (diff > 5) tips.push('📈 Spending is up ' + diff + '% vs last month (' + fmt(curSpend) + ' vs ' + fmt(lastSpend) + ').');
+    else if (diff < -5) tips.push('📉 Spending is down ' + Math.abs(diff) + '% vs last month.');
   }
 
   // top spending category + its share
@@ -1655,31 +1641,22 @@ function oracleTips() {
   const top = Object.entries(spend).sort((a, b) => b[1] - a[1])[0];
   if (top) {
     const share = expense > 0 ? Math.round((top[1] / expense) * 100) : 0;
-    tips.push('Your biggest spend is ' + catInfo('expense', top[0]).name + ' (' + fmt(top[1]) + ', ' + share + '% of spending). Small cuts there free up cash to invest.');
+    tips.push('Your biggest spend is ' + catInfo('expense', top[0]).name + ' (' + fmt(top[1]) + ', ' + share + '% of spending).');
   }
 
   // emergency fund coverage
   const avgMonthly = expense / distinctMonths();
   if (avgMonthly > 0) {
     const months = balance / avgMonthly;
-    if (balance <= 0) tips.push('You have no cash cushion yet. Aim for a 3–6 month emergency fund before investing.');
-    else if (months < 3) tips.push('Your savings cover ~' + months.toFixed(1) + ' months of spending. Build it to 3–6 months for safety.');
-    else tips.push('💪 Your savings cover ~' + Math.floor(months) + ' months of spending — a healthy emergency fund. Surplus could go into gold or stocks.');
+    if (balance <= 0) tips.push('You have no emergency fund yet. Aim for 3–6 months of spending.');
+    else if (months < 3) tips.push('Your savings cover ~' + months.toFixed(1) + ' months of spending. Aim for 3–6.');
+    else tips.push('💪 Your savings cover ~' + Math.floor(months) + ' months of spending.');
   }
 
   // budget adherence
   if (state.budget) {
     const remaining = state.budget - monthSpend();
-    if (remaining < 0) tips.push('You\'re over budget this month by ' + fmt(Math.abs(remaining)) + '. Rein it in before investing more.');
-  }
-
-  // goal pacing — how much per month to reach it
-  if (state.goal) {
-    const saved = Math.max(0, balance);
-    const remain = state.goal.target - saved;
-    if (remain > 0) {
-      tips.push('🎯 "' + state.goal.name + '": ' + fmt(remain) + ' to go. Save ~' + fmt(remain / 6) + '/month to get there in 6 months.');
-    }
+    if (remaining < 0) tips.push('You\'re over budget this month by ' + fmt(Math.abs(remaining)) + '.');
   }
 
   // month-end projection — current pace extrapolated over the whole month
@@ -1689,19 +1666,20 @@ function oracleTips() {
     const proj = (curSpend / dayOfMonth) * daysInMonth;
     if (state.budget) {
       tips.push(proj > state.budget
-        ? '📅 At this pace you\'ll spend ~' + fmt(proj) + ' this month — bursting your ' + fmt(state.budget) + ' budget. Slow the dragon!'
-        : '📅 At this pace you\'ll spend ~' + fmt(proj) + ' this month — safely inside your budget. Keep it up!');
+        ? '📅 At this pace you\'ll spend ~' + fmt(proj) + ' this month, over your ' + fmt(state.budget) + ' budget.'
+        : '📅 At this pace you\'ll spend ~' + fmt(proj) + ' this month, inside your budget.');
     } else {
       tips.push('📅 At this pace you\'ll spend ~' + fmt(proj) + ' this month.');
     }
   }
 
-  // goal ETA at the actual saving pace
-  if (state.goal && Math.max(0, balance) < state.goal.target) {
+  // goal ETA at the actual saving pace (only when the forecast says nothing about it)
+  const fc = forecast() || {};
+  if (state.goal && fc.goalReachable !== false && !fc.goalEta && Math.max(0, balance) < state.goal.target) {
     const monthlySave = (income - expense) / distinctMonths();
     if (monthlySave > 0) {
       const eta = Math.ceil((state.goal.target - Math.max(0, balance)) / monthlySave);
-      tips.push('🗺️ At your real pace (~' + fmt(monthlySave) + '/mo saved), "' + state.goal.name + '" is about ' + eta + ' month' + (eta > 1 ? 's' : '') + ' away.');
+      tips.push('🗺️ Saving ~' + fmt(monthlySave) + '/month, "' + state.goal.name + '" is about ' + eta + ' month' + (eta > 1 ? 's' : '') + ' away.');
     }
   }
 
@@ -1709,7 +1687,7 @@ function oracleTips() {
   const expenses = state.transactions.filter((t) => t.type === 'expense');
   if (expenses.length >= 3) {
     const big = expenses.reduce((a, b) => (b.amount > a.amount ? b : a));
-    tips.push('💥 Your biggest single hit: ' + big.desc + ' (' + fmt(big.amount) + '). Sleep a night on purchases that size before striking.');
+    tips.push('💥 Your biggest expense: ' + big.desc + ' (' + fmt(big.amount) + ').');
   }
 
   // no-spend days this month
@@ -1720,7 +1698,7 @@ function oracleTips() {
       if (t.type === 'expense' && d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth()) spendDays.add(d.getDate());
     });
     const noSpend = dayOfMonth - spendDays.size;
-    if (noSpend > 0) tips.push('🛡️ ' + noSpend + ' no-spend day' + (noSpend > 1 ? 's' : '') + ' so far this month. Each one is a free win — chain them like a combo.');
+    if (noSpend > 0) tips.push('🛡️ ' + noSpend + ' no-spend day' + (noSpend > 1 ? 's' : '') + ' this month.');
   }
 
   // the latte factor — many small purchases (under half the average expense)
@@ -1730,7 +1708,7 @@ function oracleTips() {
     const smallTotal = small.reduce((s, t) => s + t.amount, 0);
     const smallShare = expense > 0 ? Math.round((smallTotal / expense) * 100) : 0;
     if (small.length >= 5 && smallShare >= 15) {
-      tips.push('🧋 ' + small.length + ' small purchases quietly add up to ' + fmt(smallTotal) + ' (' + smallShare + '% of all spending). Little leaks sink big ships.');
+      tips.push('🧋 ' + small.length + ' small purchases add up to ' + fmt(smallTotal) + ' (' + smallShare + '% of all spending).');
     }
   }
 
@@ -1739,7 +1717,7 @@ function oracleTips() {
     let we = 0;
     expenses.forEach((t) => { const dw = new Date(txDate(t)).getDay(); if (dw === 0 || dw === 6) we += t.amount; });
     const weShare = expense > 0 ? Math.round((we / expense) * 100) : 0;
-    if (weShare >= 40) tips.push('🎉 ' + weShare + '% of your spending happens on weekends (2 days out of 7). Plan weekend fun with a cap.');
+    if (weShare >= 40) tips.push('🎉 ' + weShare + '% of your spending is on weekends.');
   }
 
   // best savings month on record
@@ -1753,13 +1731,13 @@ function oracleTips() {
       const net = mt.income - mt.expense;
       if (!best || net > best.net) best = { y, m, net };
     });
-    if (best && best.net > 0) tips.push('🏅 Your best month on record: ' + MONTHS[best.m] + ' ' + best.y + ' (saved ' + fmt(best.net) + '). Can you beat your high score?');
+    if (best && best.net > 0) tips.push('🏅 Your best month: ' + MONTHS[best.m] + ' ' + best.y + ' (saved ' + fmt(best.net) + ').');
   }
 
   // income concentration — nudge toward a second stream
   const incomeCats = new Set(state.transactions.filter((t) => t.type === 'income').map((t) => t.category));
   if (incomeCats.size === 1 && state.transactions.filter((t) => t.type === 'income').length >= 3) {
-    tips.push('💼 All your income flows from one source. A side quest income stream is the best armor against surprises.');
+    tips.push('💼 All your income comes from one source.');
   }
 
   // daily spending allowance for the rest of the month
@@ -1767,7 +1745,7 @@ function oracleTips() {
     const remaining = state.budget - monthSpend();
     const daysLeft = daysInMonth - dayOfMonth + 1;
     if (remaining > 0 && daysLeft > 0) {
-      tips.push('🪙 ' + fmt(remaining) + ' budget left over ' + daysLeft + ' day' + (daysLeft > 1 ? 's' : '') + ' = ~' + fmt(remaining / daysLeft) + '/day to stay on track.');
+      tips.push('🪙 ' + fmt(remaining) + ' budget left over ' + daysLeft + ' day' + (daysLeft > 1 ? 's' : '') + ' = ~' + fmt(remaining / daysLeft) + '/day.');
     }
   }
 
@@ -1775,19 +1753,7 @@ function oracleTips() {
   const mtNow = monthTotals(now.getFullYear(), now.getMonth());
   if (mtNow.income > 0 || mtNow.expense > 0) {
     const net = mtNow.income - mtNow.expense;
-    tips.push((net >= 0 ? '🟢' : '🔴') + ' This month so far: earned ' + fmt(mtNow.income) + ', spent ' + fmt(mtNow.expense) + ' → ' + (net >= 0 ? 'saved ' : 'down ') + fmt(Math.abs(net)) + '.');
-  }
-
-  // single-category over-concentration
-  if (top && expense > 0) {
-    const topShare = Math.round((top[1] / expense) * 100);
-    if (topShare >= 45) tips.push('⚠ ' + catInfo('expense', top[0]).name + ' is ' + topShare + '% of all spending — one category dominating is risky. Diversify your spending, not just your investments.');
-  }
-
-  // average expense size — point of awareness
-  if (expenses.length >= 6) {
-    const avgExp = expense / expenses.length;
-    tips.push('📊 Your average expense is ' + fmt(avgExp) + ' across ' + expenses.length + ' purchases. Knowing your "normal" makes the outliers obvious.');
+    tips.push((net >= 0 ? '🟢' : '🔴') + ' This month: earned ' + fmt(mtNow.income) + ', spent ' + fmt(mtNow.expense) + ' → ' + (net >= 0 ? 'saved ' : 'down ') + fmt(Math.abs(net)) + '.');
   }
 
   return tips.concat(EDU_TIPS);
@@ -1869,24 +1835,24 @@ function forecastProphecies() {
   const out = [];
   // forward balance trajectory
   if (f.dryDate) {
-    out.push('🔮 I foresee your gold running dry around ' + dShort(f.dryDate) + ' — barely ' + Math.round(f.dryDays) + ' suns away. Stem the bleed before the coffers echo empty.');
+    out.push('🔮 At this pace your money runs out around ' + dShort(f.dryDate) + ', in ' + Math.round(f.dryDays) + ' days.');
   } else if (f.perDay < 0) {
-    out.push('🔮 The tide pulls against you — at this pace your balance ebbs to ' + fmt(Math.round(f.proj30)) + ' within 30 suns.');
+    out.push('🔮 At this pace your balance drops to ' + fmt(Math.round(f.proj30)) + ' in 30 days.');
   } else {
-    out.push('🔮 The omens shine bright — at this pace your fortune swells to ' + fmt(Math.round(f.proj30)) + ' within 30 suns.');
+    out.push('🔮 At this pace your balance grows to ' + fmt(Math.round(f.proj30)) + ' in 30 days.');
   }
   // (recurring obligations now live concretely in the "On the Horizon" list under
   // the New Entry panel — no longer echoed here to avoid saying it twice)
   // savings-goal divination
   if (f.goalEta) {
-    out.push('🎯 The path to "' + state.goal.name + '" reveals itself — you shall arrive around ' + dMonth(f.goalEta) + '.');
+    out.push('🎯 You\'ll reach "' + state.goal.name + '" around ' + dMonth(f.goalEta) + '.');
   } else if (f.goalReachable === false) {
-    out.push('🎯 "' + state.goal.name + '" lies beyond reach at this pace — you are not yet net-saving. Turn the tide first.');
+    out.push('🎯 "' + state.goal.name + '" is out of reach until you spend less than you earn.');
   }
   // spending-anomaly omen
   if (f.spendDiff != null) {
-    if (f.spendDiff >= 15) out.push('📊 A warning curls in the smoke — this moon\'s spending runs ' + f.spendDiff + '% above your three-month average.');
-    else if (f.spendDiff <= -15) out.push('📊 Well held — this moon\'s spending sits ' + Math.abs(f.spendDiff) + '% beneath your three-month average. The discipline shows.');
+    if (f.spendDiff >= 15) out.push('📊 This month\'s spending is ' + f.spendDiff + '% above your 3-month average.');
+    else if (f.spendDiff <= -15) out.push('📊 This month\'s spending is ' + Math.abs(f.spendDiff) + '% below your 3-month average.');
   }
   return out;
 }
@@ -2342,7 +2308,7 @@ function renderNetWorth() {
   } else {
     if (spark) spark.hidden = true;   // nothing to chart yet — don't leave an empty box
     foot.hidden = false;
-    foot.textContent = '📈 Tracking started — graph builds as you log.';
+    foot.textContent = 'The graph builds as you log.';
   }
 }
 
@@ -2450,7 +2416,7 @@ function renderQuests() {
 
   // guild banner progress
   const doneCount = CHALLENGES.filter((c) => { const { cur, goal } = c.check(); return cur >= goal; }).length;
-  els.questProgress.textContent = doneCount + ' / ' + CHALLENGES.length + ' DEEDS COMPLETED';
+  els.questProgress.textContent = doneCount + ' / ' + CHALLENGES.length + ' DEEDS';
   els.deedsCount.textContent = doneCount + ' / ' + CHALLENGES.length;
 }
 
@@ -2486,7 +2452,6 @@ function toggleVault() {
   els.vaultScroll.hidden = !opening;
   els.vaultToggle.classList.toggle('open', opening);
   els.vaultDial.textContent = opening ? '🔓' : '🔒';
-  els.vaultSub.textContent = opening ? 'UNSEALED — YOUR TREASURES' : 'SEALED — TAP TO UNLOCK';
   if (opening) beep([98, 131, 196], 0.07, 'square', 0.05); // tumbler clunk
   else sfx.click();
 }
@@ -2538,21 +2503,17 @@ function oracleTap() {
 const todayStr = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD (local)
 const chestAvailable = () => state.lastChest !== todayStr();
 const CHEST_REWARDS = [
-  'A penny saved is a penny earned!',
-  'Future You says thanks for saving today.',
-  'Tip: automate savings so you never forget.',
+  'Automate your savings.',
   'Small daily habits beat big rare efforts.',
-  'You showed up today — that\'s the real win!',
-  'Tip: track every expense for one week — it\'s eye-opening.',
-  'Compound interest is the 8th wonder of the world.',
+  'Track every expense for one week.',
   'Pay yourself first, then spend the rest.',
 ];
 function renderChest() {
   const avail = chestAvailable();
   els.chestBtn.classList.toggle('ready', avail);
   els.chestBtn.disabled = !avail;
-  els.chestStreak.textContent = state.chestStreak > 0 ? 'DAY ' + state.chestStreak + ' STREAK 🔥' : 'NO STREAK YET';
-  els.chestSay.textContent = avail ? "Tap to open today's chest!" : 'Opened! Come back tomorrow.';
+  els.chestStreak.textContent = state.chestStreak > 0 ? 'DAY ' + state.chestStreak + ' STREAK 🔥' : 'NO STREAK';
+  els.chestSay.textContent = avail ? 'TAP TO OPEN' : 'NEXT ONE TOMORROW';
 }
 function openChest() {
   if (!chestAvailable()) { sfx.error(); return; }
@@ -2624,7 +2585,7 @@ function renderThemes() {
         playSkinTrack(t.id);
       });
     } else {
-      btn.addEventListener('click', () => { sfx.error(); showToast('🔒 ' + t.name + ' IS STILL LOCKED. KEEP PLAYING!'); });
+      btn.addEventListener('click', () => { sfx.error(); showToast('🔒 ' + t.name + ' IS LOCKED'); });
     }
     els.themeGrid.appendChild(btn);
   });
@@ -2741,15 +2702,15 @@ function renderBounties() {
   els.bountyReset.textContent = 'RESETS IN ' + days + 'D';
   // all cleared → reward + weekly streak (celebrated once per week)
   if (doneCount >= picks.length) {
-    els.bountyReward.textContent = '🏆 ALL BOUNTIES CLEARED! 🏆';
+    els.bountyReward.textContent = '🏆 ALL CLEARED';
     els.bountyReward.classList.add('claimed');
     if (state.bountyClaimed !== state.bounties.week) {
       state.bountyClaimed = state.bounties.week;
       state.bountyStreak = (state.bountyStreak || 0) + 1; save();
-      if (appReady) { coinRain(40); sfx.victory(); showToast('🏆 WEEKLY BOUNTIES COMPLETE — WEEK ' + state.bountyStreak + '!'); gainXp(100); }
+      if (appReady) { coinRain(40); sfx.victory(); showToast('🏆 ALL BOUNTIES DONE! WEEK ' + state.bountyStreak); gainXp(100); }
     }
   } else {
-    els.bountyReward.textContent = doneCount + ' / ' + picks.length + ' CLEARED · FINISH ALL FOR A REWARD';
+    els.bountyReward.textContent = doneCount + ' / ' + picks.length + ' CLEARED';
     els.bountyReward.classList.remove('claimed');
   }
 }
@@ -2867,11 +2828,9 @@ function activateCheat() {
 
 /* ---------------- RANDOM ENCOUNTERS ---------------- */
 const ENCOUNTERS = [
-  { msg: '🪙 You found a lucky coin on the ground!', coins: 14 },
-  { msg: '👺 A goblin tried to pickpocket you — you dodged!', coins: 0 },
-  { msg: '✨ A shooting star streaks past. Make a wish!', coins: 10 },
-  { msg: '📦 You spot a mysterious crate in the dungeon.', coins: 8 },
-  { msg: '🐉 The Spend Dragon eyes your wallet…', coins: 0 },
+  { msg: '🪙 LUCKY COIN!', coins: 14 },
+  { msg: '✨ SHOOTING STAR!', coins: 10 },
+  { msg: '📦 MYSTERY CRATE!', coins: 8 },
 ];
 function maybeEncounter() {
   if (Math.random() > 0.15) return; // ~15% chance per entry
@@ -2998,7 +2957,7 @@ function maybeBackupReminder() {
   if (Date.now() - (state.lastBackup || 0) < BACKUP_INTERVAL) return;
   if (state.backupNudge === todayStr()) return;     // already nudged today
   state.backupNudge = todayStr(); save();
-  setTimeout(() => showToast('💾 TIP: BACK UP YOUR DATA — OPTIONS ▸ MEMORY CARD'), 3800);
+  setTimeout(() => showToast('💾 TIME TO BACK UP: MORE ▸ OPTIONS ▸ MEMORY CARD'), 3800);
 }
 
 /* ============================================================
@@ -3006,10 +2965,10 @@ function maybeBackupReminder() {
    an option to load explorable sample data.
 ============================================================ */
 const OB_STEPS = [
-  { art: '<img class="ob-logo" src="logo.png?v=1" alt="Octrovebox" />', title: 'WELCOME TO OCTROVEBOX', body: 'Track your money like a retro RPG. Earn gold, fight the Budget Boss, and complete quests — all saved privately on your own device.' },
-  { art: '★',  title: 'SET YOUR BALANCE',     body: 'Tap START ✎ on the BALANCE card to enter how much money you have right now. Everything else builds from there.' },
-  { art: '⮞',  title: 'LOG AN ENTRY',         body: 'Use + NEW ENTRY to record what you SPEND or EARN. Set REPEAT to auto-log salary, rent, or subscriptions every week or month.' },
-  { art: '⚔️', title: 'BEAT THE BOSS',        body: 'Set a monthly budget to spawn the Budget Boss, chase savings quests, and unlock skins, zones, and music as your gold grows.' },
+  { art: '<img class="ob-logo" src="logo.png?v=1" alt="Octrovebox" />', title: 'WELCOME TO OCTROVEBOX', body: 'Track your money like a retro RPG. Everything stays on your device.' },
+  { art: '★',  title: 'SET YOUR BALANCE',     body: 'Tap START ✎ and enter how much money you have now.' },
+  { art: '⮞',  title: 'LOG AN ENTRY',         body: 'Record what you SPEND or EARN. Use REPEAT for salary, rent or subscriptions.' },
+  { art: '⚔️', title: 'BEAT THE BOSS',        body: 'Set a monthly budget and stay under it. New skins unlock as your savings grow.' },
 ];
 let obIdx = 0;
 function renderOnboard() {
@@ -3056,7 +3015,7 @@ function loadSampleData() {
   });
   save(); sfx.victory(); coinRain(24);
   renderAll();
-  showToast('🎁 SAMPLE DATA LOADED — EXPLORE AWAY!');
+  showToast('🎁 SAMPLE DATA LOADED');
 }
 
 /* reflect the chosen currency everywhere: the symbol prefixes on inputs and the
@@ -3132,7 +3091,7 @@ function renderQuestBoard() {
       <span class="qbi-icon">${r.icon}</span>
       <span class="qbi-label">${r.label}</span>
     </div>`).join('');
-  document.getElementById('questBoardSub').textContent = doneCount + ' / ' + FIRST_QUESTS.length + ' complete — keep questing!';
+  document.getElementById('questBoardSub').textContent = doneCount + ' / ' + FIRST_QUESTS.length + ' DONE';
   board.hidden = false;
 }
 
@@ -3546,7 +3505,7 @@ function exportBackup() {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  showToast('💾 BACKUP SAVED — KEEP IT SAFE!');
+  showToast('💾 BACKUP SAVED');
   renderMemFile();
 }
 
@@ -3712,14 +3671,14 @@ function openCurrency(to) {
   const from = state.currency, run = ++curDlg.run;
   // MILESTONE is close enough to tell which currency has the smaller unit
   Object.assign(curDlg, { to, typed: false, flip: MILESTONE[from] > MILESTONE[to], note: 'Getting today\'s rate…' });
-  memEl('curSub').textContent = 'Your amounts are in ' + curName(from) + '. Convert them to ' + curName(to) + ', or keep the same numbers?';
+  memEl('curSub').textContent = curName(from) + ' → ' + curName(to);
   memEl('curRate').value = '';
   memEl('curOverlay').hidden = false;
   renderCurrency();
   fetchRate(from, to).then((r) => {
     if (run !== curDlg.run || curDlg.typed) return;
     memEl('curRate').value = String(Number((curDlg.flip ? 1 / r : r).toPrecision(7)));
-    curDlg.note = 'Today\'s market rate. You can change it.';
+    curDlg.note = 'Today\'s rate. You can change it.';
   }, () => { if (run === curDlg.run) curDlg.note = 'Couldn\'t get today\'s rate. Type one to convert.'; })
     .then(() => { if (run === curDlg.run) renderCurrency(); });
 }
@@ -3745,14 +3704,14 @@ async function renderMemCard() {
     const btn = (act, label, cls) => `<button type="button" class="mem-btn ${cls || ''}" data-i="${i}" data-act="${act}">${label}</button>`;
     if (mem.ask && mem.ask.i === i) {
       const text = {
-        load: 'LOAD SLOT ' + (i + 1) + '? IT REPLACES WHAT YOU HAVE NOW. SAVE THAT TO ANOTHER SLOT FIRST IF YOU STILL NEED IT.',
-        save: 'SAVE OVER SLOT ' + (i + 1) + '? WHAT IS IN IT NOW WILL BE GONE.',
+        load: 'LOAD SLOT ' + (i + 1) + '? IT REPLACES WHAT YOU HAVE NOW.',
+        save: 'SAVE OVER SLOT ' + (i + 1) + '? THE OLD SAVE WILL BE GONE.',
         del: 'DELETE SLOT ' + (i + 1) + '? THIS CANNOT BE UNDONE.',
       }[mem.ask.act];
       return `<div class="mem-slot"><div class="mem-ask"><p>${text}</p><div class="mem-acts">${btn('no', 'NO')}${btn('yes', 'YES', 'main')}</div></div></div>`;
     }
     if (!o) return `<div class="mem-slot empty"><span class="mem-ico"></span><div class="mem-info"><b>SLOT ${i + 1}</b><span>EMPTY</span></div><div class="mem-acts">${btn('save', 'SAVE', 'main')}</div></div>`;
-    if (o.locked) return `<div class="mem-slot"><span class="mem-ico">🔒</span><div class="mem-info"><b>SLOT ${i + 1}</b><span class="mem-meta">Can't be read. It may have been saved with a different PIN.</span></div><div class="mem-acts">${btn('del', 'DELETE', 'bad')}</div></div>`;
+    if (o.locked) return `<div class="mem-slot"><span class="mem-ico">🔒</span><div class="mem-info"><b>SLOT ${i + 1}</b><span class="mem-meta">Can't be read. Maybe a different PIN.</span></div><div class="mem-acts">${btn('del', 'DELETE', 'bad')}</div></div>`;
     const m = o.meta || {}, bal = Number(m.bal) || 0;
     const skin = THEMES.find((t) => t.id === m.theme) || THEMES[0], zone = ZONES.find((z) => z.skin === skin.id) || ZONES[0];
     return `<div class="mem-slot">
@@ -3880,7 +3839,7 @@ function resetAll() {
   const dropBackup = () => { try { localStorage.removeItem(BACKUP_KEY); } catch (e) {} };
   dropBackup();
   saveChain.then(dropBackup);
-  showToast('SAVE FILE ERASED. FRESH START!');
+  showToast('SAVE FILE ERASED');
 }
 
 /* ============================================================
@@ -4209,7 +4168,7 @@ if (els.fxBtn) els.fxBtn.addEventListener('click', () => {
   const order = ['auto', 'on', 'off'];
   state.effects = order[(order.indexOf(state.effects || 'auto') + 1) % order.length];
   save(); sfx.click(); setFxLabel();
-  showToast('✨ EFFECTS: ' + state.effects.toUpperCase() + (state.effects === 'auto' ? ' (FOLLOW SYSTEM)' : ''));
+  showToast('✨ EFFECTS: ' + state.effects.toUpperCase());
 });
 
 /* ---- THE GUILD (2-player co-op) controls ---- */
@@ -4231,7 +4190,7 @@ if (els.guildBtn) els.guildBtn.addEventListener('click', () => {
     if (els.guildP2) els.guildP2.value = playerName('p2');
   } else { playerFilterVal = 'all'; }
   renderAll();
-  showToast(guildOn() ? '👥 GUILD FORMED — TWO PLAYERS!' : '👤 BACK TO SOLO PLAY');
+  showToast(guildOn() ? '👥 TWO PLAYERS' : '👤 ONE PLAYER');
 });
 // save the two player names
 if (els.guildSave) els.guildSave.addEventListener('click', () => {
@@ -4241,7 +4200,7 @@ if (els.guildSave) els.guildSave.addEventListener('click', () => {
   state.guild.names.p2 = n2 || 'PLAYER 2';
   save(); sfx.coin();
   renderAll();
-  showToast('✓ GUILD ROSTER SAVED');
+  showToast('✓ PLAYERS SAVED');
 });
 // quest-log player filter chips
 if (els.guildFilters) els.guildFilters.addEventListener('click', (e) => {
@@ -5595,16 +5554,15 @@ if (state.musicOn) {
       : 'hovering around its moving averages';
     let guidance;
     if (a.bias === 'BULLISH') guidance = (a.rsi != null && a.rsi >= 70)
-      ? 'Trend is up but momentum looks stretched — pullbacks toward support are common after overbought readings.'
-      : 'Trend and momentum lean positive; the resistance above is the level to clear for follow-through.';
+      ? 'The rise looks stretched; dips are common after this.'
+      : 'The trend leans up.';
     else if (a.bias === 'BEARISH') guidance = (a.rsi != null && a.rsi <= 30)
-      ? 'Trend is down though selling looks exhausted — oversold bounces can happen near support.'
-      : 'Trend and momentum lean negative; the support below is the level to watch.';
-    else guidance = 'No clear edge either way — price is ranging. A breakout from this range usually sets the next direction.';
+      ? 'Selling looks exhausted; short bounces can happen.'
+      : 'The trend leans down.';
+    else guidance = 'No clear direction.';
     const summary =
       `${sym} is in a ${tw.toLowerCase()}, ${maPhrase}. ` +
-      `Momentum is ${rw.toLowerCase()}${a.rsi != null ? ` (RSI ${a.rsi.toFixed(0)})` : ''} and ${a.recRet >= 0 ? 'up' : 'down'} ${Math.abs(a.recRet).toFixed(1)}% over the last week. ` +
-      `Volatility is ${vw.toLowerCase()} (~${a.volPct.toFixed(1)}%/day). ` +
+      `${a.recRet >= 0 ? 'Up' : 'Down'} ${Math.abs(a.recRet).toFixed(1)}% over the last week. ` +
       `Resistance near ${fmtP(a.hi)} (+${a.toHi.toFixed(1)}%), support near ${fmtP(a.lo)} (−${a.toLo.toFixed(1)}%). ` +
       guidance;
     elOutlook.innerHTML =
@@ -5618,7 +5576,7 @@ if (state.musicOn) {
         `<span class="bo-f ${vtone}">VOL ${vw}</span>` +
       `</div>` +
       `<p class="bo-read">${escapeHtml(summary)}</p>` +
-      `<p class="bo-note">📚 A read of past price action only — not a prediction or financial advice.</p>`;
+      `<p class="bo-note">Based on past prices. Not a prediction.</p>`;
   }
 
   /* ---- RISK LENS: translates the raw volatility / drawdown numbers into a
@@ -5626,10 +5584,10 @@ if (state.musicOn) {
      beginner can actually feel the risk. Educational only — reinforces that the
      Bot Lab is paper trading, never real orders. ---- */
   function riskRule(lvl) {
-    if (lvl >= 3) return "🎯 Rule of thumb: never put in money you'll need within 3–5 years — swings this big take time to recover.";
-    if (lvl >= 2) return '🎯 Rule of thumb: bigger possible gains always come with bigger possible drops. There is no free lunch.';
-    if (lvl >= 1) return "🎯 Rule of thumb: don't put everything in one basket — spreading out softens your worst days.";
-    return "🎯 Rule of thumb: past results don't predict the future. Treat this as practice, not a promise.";
+    if (lvl >= 3) return "🎯 Never put in money you'll need within 3–5 years.";
+    if (lvl >= 2) return '🎯 Bigger possible gains come with bigger possible drops.';
+    if (lvl >= 1) return "🎯 Don't put everything in one basket.";
+    return "🎯 Past results don't predict the future.";
   }
   function renderRiskLens(a, res, ccy) {
     if (!elRisk) return;
@@ -5642,28 +5600,27 @@ if (state.musicOn) {
     const LABELS = ['LOW RISK', 'MODERATE RISK', 'HIGH RISK', 'VERY HIGH RISK'];
     const TONES = ['good', 'warn', 'bad', 'bad'];
     const MEAN = [
-      'Calm enough to sleep on — small, slow moves.',
-      'Real ups and downs. Fine for long-term money you can leave alone.',
+      'Small, slow moves.',
+      'Real ups and downs. For money you can leave alone.',
       "Big, fast swings. Only money you won't miss for years.",
-      'Wild ride — it can fall hard and stay down a long time.',
+      'It can fall hard and stay down a long time.',
     ];
     // everyday-money translation on a relatable stake
     const stake = ccy === 'IDR' ? 1000000 : 1000;
     const swing = stake * vol / 100;
     const worstLeft = stake * (1 - dd / 100);
-    const volPlain = vol >= 3 ? 'jumps around a lot' : vol >= 1.5 ? 'moves a fair bit' : 'stays fairly steady';
     const factors = [
       ['🎢', 'DAY-TO-DAY SWING',
-        `Price ${volPlain} — about ${vol.toFixed(1)}% a day. On ${fmtMoney(stake)} that is roughly ±${fmtMoney(swing)} on a normal day.`,
+        `About ${vol.toFixed(1)}% a day: ±${fmtMoney(swing)} on ${fmtMoney(stake)}.`,
         volWord(vol)[1] || 'good'],
       ['🕳️', 'WORST FALL HERE',
-        `Its deepest drop here was ${dd.toFixed(0)}%. ${fmtMoney(stake)} would have sunk to about ${fmtMoney(worstLeft)} before recovering — could you hold through that?`,
+        `${dd.toFixed(0)}% down: ${fmtMoney(stake)} would have shrunk to ${fmtMoney(worstLeft)}.`,
         dd >= 25 ? 'bad' : dd >= 12 ? 'warn' : 'good'],
     ];
     if (res.rt) {
       const perTen = Math.max(0, Math.min(10, Math.round(res.winRate / 10)));
       factors.push(['🎯', 'BOT HIT RATE',
-        `${perTen} of every 10 bot trades ended in profit — so losing trades are normal, not a glitch.`,
+        `${perTen} of every 10 trades made a profit.`,
         res.winRate >= 50 ? 'good' : 'warn']);
     }
     elRisk.innerHTML =
@@ -5674,7 +5631,7 @@ if (state.musicOn) {
       `<div class="br-factors">` +
         factors.map(([ico, k, txt, tone]) =>
           `<div class="br-f"><span class="br-f-ico ${tone}">${ico}</span>` +
-          `<span class="br-f-txt"><b>${k}</b> — ${escapeHtml(txt)}</span></div>`).join('') +
+          `<span class="br-f-txt"><b>${k}</b>: ${escapeHtml(txt)}</span></div>`).join('') +
       `</div>` +
       `<p class="br-rule">${escapeHtml(riskRule(lvl))}</p>`;
   }
@@ -5873,7 +5830,7 @@ if (state.musicOn) {
     elPrice.innerHTML = `<b>${item.sym}</b> ${fmtP(last)} <span class="${chg >= 0 ? 'up' : 'down'}">${pct(chg)}</span>`;
     const holding = res.inPosition;
     elSignal.className = 'bot-signal ' + (holding ? 'long' : 'flat');
-    elSignal.textContent = holding ? '🟢 BOT IS HOLDING (LONG)' : '⚪ BOT IS FLAT (WAITING)';
+    elSignal.textContent = holding ? '🟢 BOT IS HOLDING' : '⚪ BOT IS WAITING';
 
     // stat grid
     elStats.innerHTML =
@@ -5896,7 +5853,7 @@ if (state.musicOn) {
           `<div class="bl-row"><span class="bl-side ${t.side === 'BUY' ? 'buy' : 'sell'}">${t.side}</span>` +
           `<span class="bl-d">${dstr(t.t)}</span><span class="bl-p">${fmtP(t.price)}</span>` +
           `<span class="bl-pnl ${t.pnl == null ? '' : t.pnl >= 0 ? 'good' : 'bad'}">${t.pnl == null ? '' : pct(t.pnl)}</span></div>`).join('')
-      : '<div class="bl-title">NO TRADES — strategy never triggered in this window</div>';
+      : '<div class="bl-title">NO TRADES IN THIS PERIOD</div>';
 
     elStatus.hidden = true;
     elResult.hidden = false;
@@ -5904,7 +5861,7 @@ if (state.musicOn) {
     if (!data.live) {
       elStatus.hidden = false;
       elStatus.className = 'bot-status warn';
-      elStatus.textContent = '⚠ OFFLINE — showing SAMPLE data (live feed unreachable)';
+      elStatus.textContent = '⚠ OFFLINE: SAMPLE DATA, NOT REAL PRICES';
     }
     if (typeof sfx !== 'undefined' && sfx.coin) sfx.coin();
   }
@@ -5957,11 +5914,13 @@ function renderAilments() {
   document.body.classList.toggle('ail-frozen', a.frozen);
   document.body.classList.toggle('ail-overburdened', a.overburdened);
   const badges = [];
-  if (a.poisoned) badges.push(['poisoned', '🤢', 'POISONED', a.subCount + ' recurring expenses are draining you. Stop a subscription to cure it.']);
-  if (a.frozen) badges.push(['frozen', '❄️', 'FROZEN', 'No income toward your savings quest in 7 days. Log some gold to thaw out.']);
-  if (a.overburdened) badges.push(['overburdened', '⛓️', 'OVERBURDENED', 'Your debt load is heavy vs. income. Clear a Debt Dungeon monster to lighten it.']);
+  if (a.poisoned) badges.push(['poisoned', '🤢', 'POISONED', a.subCount + ' repeating expenses. Stop one.']);
+  if (a.frozen) badges.push(['frozen', '❄️', 'FROZEN', 'No income in 7 days.']);
+  if (a.overburdened) badges.push(['overburdened', '⛓️', 'OVERBURDENED', 'Debt is high for your income. Pay one down.']);
   const panel = document.getElementById('ailmentsPanel');
   if (panel) panel.hidden = badges.length === 0;
+  const hint = document.getElementById('ailmentsHint');
+  if (hint) hint.textContent = badges.map((b) => b[3]).join(' ');
   host.innerHTML = badges
     .map(([cls, ico, name, desc]) => `<span class="ailment-badge ${cls}" title="${escapeHtml(desc)}"><span class="ab-ico">${ico}</span>${name}</span>`)
     .join('');
@@ -6000,7 +5959,7 @@ let renderDungeon = () => {};
     let totInv = 0, totVal = 0;
     field.innerHTML = '';
     if (!list.length) {
-      field.innerHTML = '<span class="farm-empty-note">🌱 Empty plot. Plant your first holding below.</span>';
+      field.innerHTML = '<span class="farm-empty-note">NOTHING PLANTED YET</span>';
     } else {
       list.forEach((h) => {
         const inv = Number(h.invested) || 0, val = Number(h.value) || 0;
@@ -6166,9 +6125,8 @@ function payoffPlan(debts, budget, strategy) {
     if (!(budget > 0)) {
       const totalMin = active.reduce((s, d) => s + (Number(d.min) || 0), 0);
       const totalRemain = active.reduce((s, d) => s + ((Number(d.total) || 0) - (Number(d.paid) || 0)), 0);
-      bpResult.innerHTML = `<p class="bp-hint">Enter a monthly war chest above to see your payoff plan.` +
-        (totalMin > 0 ? ` Your minimums total <b>${fmt(totalMin)}</b>/mo.` : '') +
-        ` Total debt: <b>${fmt(totalRemain)}</b>.</p>`;
+      bpResult.innerHTML = `<p class="bp-hint">Total debt: <b>${fmt(totalRemain)}</b>.` +
+        (totalMin > 0 ? ` Minimums: <b>${fmt(totalMin)}</b>/mo.` : '') + '</p>';
       return;
     }
 
@@ -6177,8 +6135,7 @@ function payoffPlan(debts, budget, strategy) {
     if (!snow || !aval) { bpResult.innerHTML = ''; return; }
     if (!snow.feasible || !aval.feasible) {
       const need = Math.max(snow.monthlyInterest || 0, aval.monthlyInterest || 0);
-      bpResult.innerHTML = `<p class="bp-warn">⚠ That budget barely covers the interest — the debt would never shrink. ` +
-        `You need more than <b>${fmt(need)}</b>/mo (just this month's interest) to make progress.</p>`;
+      bpResult.innerHTML = `<p class="bp-warn">⚠ Too low: interest alone is <b>${fmt(need)}</b>/mo.</p>`;
       return;
     }
     const saved = snow.totalInterest - aval.totalInterest;       // avalanche is always ≤ snowball on interest
@@ -6190,18 +6147,17 @@ function payoffPlan(debts, budget, strategy) {
         <div class="bp-card-head">${ico} ${title}${isBest ? ' <span class="bp-tag">PICK</span>' : ''}</div>
         <div class="bp-stat"><span class="bps-v">${p.months}</span><span class="bps-k">MONTHS</span></div>
         <div class="bp-stat"><span class="bps-v">${dMonth(p.payoffDate)}</span><span class="bps-k">DEBT-FREE</span></div>
-        <div class="bp-stat"><span class="bps-v">${fmt(p.totalInterest)}</span><span class="bps-k">INTEREST PAID</span></div>
+        <div class="bp-stat"><span class="bps-v">${fmt(p.totalInterest)}</span><span class="bps-k">INTEREST</span></div>
       </div>`;
 
     let verdict;
     if (saved > 0) {
       verdict = `🏆 <b>Avalanche</b> (highest APR first) saves you <b>${fmt(saved)}</b> in interest. ` +
         (firstSnow && firstAval && firstSnow.name !== firstAval.name
-          ? `Prefer momentum? <b>Snowball</b> kills “${escapeHtml(firstSnow.name)}” first (month ${firstSnow.month}).`
+          ? `<b>Snowball</b> clears “${escapeHtml(firstSnow.name)}” first (month ${firstSnow.month}).`
           : `Both clear “${escapeHtml((firstAval || {}).name || '')}” first.`);
     } else {
-      verdict = `Both routes cost the same interest here (little/no APR difference). ` +
-        `Go <b>Snowball</b> for motivation — smallest debt “${escapeHtml((firstSnow || {}).name || '')}” falls first.`;
+      verdict = `Both cost the same interest. <b>Snowball</b> clears “${escapeHtml((firstSnow || {}).name || '')}” first.`;
     }
 
     bpResult.innerHTML =
@@ -6238,7 +6194,7 @@ function payoffPlan(debts, budget, strategy) {
     if (fill) fill.style.width = barW(total > 0 ? (remain / total) * 100 : 0);
     if (txt) txt.textContent = fmt(remain) + ' / ' + fmt(total);
     card.classList.add('hit');
-    if (remain <= 0) { sfx.victory(); showToast('☠️ ' + d.name + ' DEFEATED — DEBT CLEARED ★'); }
+    if (remain <= 0) { sfx.victory(); showToast('☠️ ' + d.name + ' DEFEATED ★'); }
     else { sfx.spend(); showToast('🗡 HIT ' + d.name + ' FOR ' + fmt(amt)); }
     setTimeout(() => { renderDungeon(); renderAilments(); }, 360);
   });
@@ -6253,7 +6209,7 @@ function payoffPlan(debts, budget, strategy) {
     state.debts.push({ id: newId(), name, kind: document.getElementById('debtKind').value, total, paid: 0, apr, min });
     save(); sfx.roar(); form.reset();
     renderDungeon(); renderAilments();
-    showToast('👹 ' + name + ' SUMMONED — ' + fmt(total));
+    showToast('👹 ' + name + ' · ' + fmt(total));
   });
 })();
 

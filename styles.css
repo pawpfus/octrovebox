@@ -414,12 +414,6 @@ h1 {
 .hud .balance .stat-value.len-xl { font-size: clamp(18px, 5.4vw, 24px); }
 .hud .balance .stat-value.len-xxl { font-size: clamp(15px, 4.4vw, 20px); }
 
-.stat-foot {
-  font-size: 7px;
-  color: var(--ink-dim);
-  letter-spacing: 1px;
-}
-
 @keyframes blink {
   50% {
     opacity: 0;
@@ -681,6 +675,7 @@ h1 {
 .xpbar-fill { background-color: var(--gold); }
 .goal-panel.complete .xpbar-fill { background-color: var(--green); }
 
+.bar-text:empty { display: none; }
 .bar-text.win {
   color: var(--green);
   animation: blink 0.7s steps(2) infinite;
@@ -2733,6 +2728,7 @@ body[data-theme] .palace-portal { padding: 6px; }   /* its banner runs edge to e
 /* =========================== MEMORY CARD (save slots) =========================== */
 #memBtn { grid-column: span 2; }
 .mem-slots { display: grid; gap: 8px; }
+#memTitle + .mem-slots { margin-top: 14px; }
 .mem-slot { display: grid; grid-template-columns: 44px 1fr auto; gap: 12px; align-items: center; min-height: 72px; padding: 10px; background: var(--bg-2); border: 2px solid var(--panel-lt); }
 .mem-slot.empty { border-style: dashed; }
 .mem-ico { display: grid; place-items: center; width: 44px; height: 44px; font-size: 16px; line-height: 1; border: 3px solid var(--shadow); }
@@ -3787,7 +3783,6 @@ body.deep-open { overflow: hidden; }
 .farm-row .fr-pl.up { color: #8df0a0; }
 .farm-row .fr-pl.down { color: #ff9d9d; }
 .farm-row .fr-del { background: none; border: none; color: #ff8a8a; font-size: 13px; cursor: pointer; padding: 2px 4px; }
-.farm-foot { font-size: 8px; opacity: .55; margin-top: 12px; text-align: center; letter-spacing: .3px; }
 
 /* ============================================================
    DEBT DUNGEON — monster-per-debt payoff tracker
@@ -3851,7 +3846,9 @@ body.deep-open { overflow: hidden; }
 .bp-result { margin-top: 11px; }
 .bp-hint, .bp-warn { font-size: 12px; font-family: 'VT323', monospace; line-height: 1.45; opacity: .9; }
 .bp-warn { color: #ffb3b3; }
-.bp-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.bp-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.bp-card { min-width: 0; }
+.bp-card .bp-stat { flex-wrap: wrap; }
 .bp-card { background: rgba(0,0,0,.28); border: 2px solid rgba(255,255,255,.12); border-radius: 7px; padding: 9px; }
 .bp-card.best { border-color: var(--gold); background: rgba(255,210,63,.08); }
 .bp-card-head { font-size: 8px; letter-spacing: .4px; margin-bottom: 8px; color: var(--ink); }

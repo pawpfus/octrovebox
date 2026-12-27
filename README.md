@@ -19,7 +19,7 @@ A fully client-side personal finance tracker with a retro 8-bit theme. No backen
 A set of auto-tracked challenges (log 5 entries, spend in 3 categories, reach a $5,000 balance, hit a 3-month budget streak, complete a savings quest, and more). Each shows live progress and fires a celebration when you complete it. They live behind a collapsible **📜 DEEDS** toggle on the Quest Board (with a live done/total count) so the board stays tidy. Completing *every* deed unlocks the secret MIDAS skin and the final COSMOS zone.
 
 ### 🎲 Random encounters
-Logging an entry has a small chance to trigger a pixel event — a wandering merchant, a found coin, a goblin pickpocket — for a bit of dungeon-crawl surprise.
+Logging an entry has a small chance to trigger a pixel event (a lucky coin, a shooting star or a mystery crate) with a small coin shower.
 
 ### ⚔️ Budget Boss
 A monthly spending limit rendered as a boss fight. The HP bar **drains as you spend** each month:
@@ -213,4 +213,4 @@ All data stays on your device in `localStorage`. Your entries are never sent any
 
 ---
 
-*© 200X OCTROVEBOX · INSERT COIN*
+*© OCTROVEBOX*
