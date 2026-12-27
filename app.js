@@ -295,7 +295,7 @@ const els = {
   // recurring (auto-pilot)
   repeatInput: $('repeatInput'),
   recurInline: $('recurInline'), recurList: $('recurList'), recurSub: $('recurSub'),
-  recurHead: $('recurHead'), recurArrow: $('recurArrow'),
+  recurHead: $('recurHead'),
   // onboarding tour
   onboardOverlay: $('onboardOverlay'), obArt: $('obArt'), obTitle: $('obTitle'), obBody: $('obBody'),
   obDots: $('obDots'), obNext: $('obNext'), obBack: $('obBack'), obSkip: $('obSkip'), obSample: $('obSample'),
@@ -3336,6 +3336,8 @@ function openEntry() {
   els.repeatField.hidden = editing;
   els.entryDelete.hidden = !editing;
   els.entryMore.open = editing;
+  // a fresh entry starts as SPEND, whatever was added or edited last; a half-typed one is left alone
+  if (!editing && currentType !== 'expense' && !els.amount.value && !els.desc.value) setType('expense');
   if (!editing && !catTouched) { fillCategories(); applyAutoCat(); }
   if (!editing && tsToYmd(pickerDate) === todayStr()) setDateToday();     // the time decides the order in LATEST
   renderCatRing();
@@ -3456,6 +3458,7 @@ function deleteTx(id) {
 }
 
 /* ---- starting balance editor ---- */
+function closeStart() { els.startEditor.classList.add('hidden'); statsExpanded = false; }
 function toggleStartEditor() {
   const open = els.startEditor.classList.toggle('hidden') === false;
   statsExpanded = open; repaintStats();        // and show the exact figure meanwhile
@@ -3467,8 +3470,7 @@ function saveStart() {
   if (Number.isNaN(v)) { sfx.error(); shake(els.startEditor); return; }
   state.openingBalance = v;
   save(); sfx.coin();
-  els.startEditor.classList.add('hidden');
-  statsExpanded = false;
+  closeStart();
   showToast('★ STARTING BALANCE SET: ' + fmt(v));
   renderAll();
 }
@@ -3682,9 +3684,11 @@ function importBackup(file) {
 // Replace the current game with a saved one (backup file or memory card slot).
 function applySave(data) {
   const obj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
-  // ids end up in markup, so anything that isn't a plain id gets a new one
+  // whatever is open or can be undone belongs to the game being replaced
+  closeEntry(); dropUndo(); closeStart();
+  // ids are numbers everywhere (and end up in markup), so anything else gets a new one
   const rows = (v) => (Array.isArray(v) ? v : []).filter(obj)
-    .map((r) => ({ ...r, id: /^[\w.-]+$/.test(String(r.id)) ? r.id : newId() }));
+    .map((r) => ({ ...r, id: Number.isFinite(r.id) ? r.id : newId() }));
   state.transactions = rows(data.transactions);
   state.openingBalance = Number(data.openingBalance) || 0;
   state.budget = Number(data.budget) || 0;
@@ -3795,9 +3799,9 @@ function convertAmounts(rate, to) {
 }
 function switchCurrency(to, rate) {
   // anything half-typed or just deleted is still in the old currency
-  dropUndo();
+  dropUndo(); closeStart();
   if (editingId != null || els.amount.value) resetForm();
-  [els.startEditor, els.budgetEditor, els.goalEditor].forEach((e) => e.classList.add('hidden'));
+  [els.budgetEditor, els.goalEditor].forEach((e) => e.classList.add('hidden'));
   ['catBudgetInput', 'jarTarget', 'farmInvested', 'farmValue', 'debtTotal', 'debtMin'].forEach((id) => { const i = memEl(id); if (i) i.value = ''; });
   if (rate) convertAmounts(rate, to);
   state.currency = to;
@@ -3976,7 +3980,7 @@ function resetAll() {
   state = { ...JSON.parse(BLANK_SAVE), ...keep, onboarded: true };
   save();
   // the screen still holds the old game: form, filters, names, skin and song
-  resetForm();
+  resetForm(); dropUndo(); closeStart();
   currentFilter = 'all'; catFilterVal = 'all'; monthFilterVal = 'all'; playerFilterVal = 'all';
   els.catFilter.value = 'all';
   document.querySelectorAll('.filter-btn').forEach((b) => b.classList.toggle('active', b.dataset.filter === 'all'));
@@ -6570,6 +6574,7 @@ function payoffPlan(debts, budget, strategy) {
       if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
     if (remember) { try { localStorage.setItem(KEY, tab); } catch (e) {} }
+    if (screen.dataset.tab === 'map' && !document.getElementById('networthPanel').hidden) renderNetWorth();   // drawn at no width while hidden
     window.scrollTo(0, 0);
   }
 

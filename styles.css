@@ -485,12 +485,6 @@ h1 {
 }
 
 /* =========================== BOSS + SAVINGS QUEST =========================== */
-.quest-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 18px;
-  margin-bottom: 18px;
-}
 
 .mini-head {
   display: flex;
@@ -1032,8 +1026,6 @@ h1 {
 .qboard-item.done .qbi-label { text-decoration: line-through; color: var(--ink-dim); }
 
 /* 🏺 SAVINGS JARS — envelope budgeting */
-.jars-total { font-size: 9px; color: var(--ink); }
-.jars-sub { font-size: 8px; opacity: .8; margin: 6px 0 12px; line-height: 1.5; }
 .jars-empty { font-size: 9px; opacity: .6; text-align: center; padding: 10px 0 14px; }
 .jars-empty[hidden] { display: none; }
 .jars-list { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
@@ -2742,10 +2734,6 @@ body[data-theme] .palace-portal { padding: 6px; }   /* its banner runs edge to e
     font-size: 6px;
     letter-spacing: 0;
     margin-top: 8px;
-  }
-
-  .quest-row {
-    grid-template-columns: 1fr;
   }
 
   /* status bar: balance gets its own row, income and spent share the next */
