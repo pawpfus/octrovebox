@@ -643,6 +643,7 @@ function playerName(k) {
 }
 const txOwner = (t) => (t.owner === 'p2' ? 'p2' : 'p1');
 // keep state.guild well-formed and stamp legacy entries with an owner (schema<3)
+const isTs = (v) => typeof v === 'number' && v !== 0 && Math.abs(v) < 8.64e15;   // something Date can show
 function migrate() {
   // Normalise the ledger first: a corrupt localStorage or a hand-edited backup
   // could carry a non-array `transactions`, or rows with a non-numeric amount —
@@ -655,8 +656,15 @@ function migrate() {
       t.amount = Math.abs(Number(t.amount)) || 0;
       t.type = t.type === 'income' ? 'income' : 'expense';
       if (typeof t.desc !== 'string') t.desc = t.desc == null ? '' : String(t.desc);
+      // very old entries kept their time in the id
+      if (!isTs(t.date)) t.date = [Number(t.date), Date.parse(t.date), Number(t.id)].find((v) => isTs(v) && v > 9e11) || Date.now();
       return t;
     });
+  state.recurring = (Array.isArray(state.recurring) ? state.recurring : []).filter((r) => r && typeof r === 'object' && isTs(r.nextDue));
+  state.recurring.forEach((r) => {
+    r.amount = Math.abs(Number(r.amount)) || 0;
+    if (!r.day) r.day = Math.max(new Date(r.nextDue).getDate(), isTs(r.lastRun) ? new Date(r.lastRun).getDate() : 0);
+  });
   if (!state.guild || typeof state.guild !== 'object') state.guild = {};
   if (state.guild.active !== 'p2') state.guild.active = 'p1';
   state.guild.on = !!state.guild.on;
@@ -1796,7 +1804,7 @@ function forecast() {
     const cap = now + 30 * day;
     while (due && due <= cap && guard < 60) {
       if (due >= now) { if (r.type === 'expense') billsOut += r.amount; else billsIn += r.amount; }
-      due = addPeriod(due, r.freq); guard += 1;
+      due = addPeriod(due, r.freq, r.day); guard += 1;
     }
   });
 
@@ -2107,7 +2115,7 @@ function classifyColumns(raw) {
     return set;
   }
   function dedupKey(type, amount, ts, desc) {
-    return type + '|' + Math.round(amount) + '|' + tsToYmd(ts) + '|' + String(desc || '').toLowerCase().slice(0, 16);
+    return type + '|' + Number(amount).toFixed(2) + '|' + tsToYmd(ts) + '|' + String(desc || '').toLowerCase().slice(0, 16);
   }
   function build() {
     const di = +mapDate.value, ci = +mapDesc.value, ai = +mapAmt.value, sign = mapSign.value;
@@ -2172,6 +2180,7 @@ function classifyColumns(raw) {
     const rd = new FileReader();
     rd.onload = () => { elText.value = String(rd.result || ''); detect(); };
     rd.readAsText(f);
+    elFile.value = '';   // allow choosing the same file again
   });
   elCommit.addEventListener('click', () => {
     const add = built.filter((b) => b.valid && !b.dup);
@@ -2198,7 +2207,7 @@ function netWorth() {
 function recordNetWorth() {
   if (!Array.isArray(state.nwHistory)) state.nwHistory = [];
   const v = netWorth().total;
-  const key = new Date().toISOString().slice(0, 10);
+  const key = todayStr();
   const last = state.nwHistory[state.nwHistory.length - 1];
   if (last && last.d === key) {
     if (last.v !== v) last.v = v;           // keep today's point current (no save needed; persists on next save)
@@ -2229,13 +2238,12 @@ function netWorthSeries() {
   if (txs.length >= 2) {
     const nw = netWorth();
     const offset = nw.assets - nw.debts;          // vertical shift; trend is in the cash flow
-    const dayKey = (ts) => new Date(ts).toISOString().slice(0, 10);
     let running = state.openingBalance || 0;
     const byDay = new Map();
     byDay.set('__open', running);                  // anchor: balance before the first entry
     txs.forEach((t) => {
       running += (t.type === 'income' ? t.amount : -t.amount);
-      byDay.set(dayKey(txDate(t)), running);       // last running balance for that day wins
+      byDay.set(tsToYmd(txDate(t)), running);       // last running balance for that day wins
     });
     const series = [];
     byDay.forEach((cash, d) => series.push({ d, v: cash + offset }));
@@ -2843,11 +2851,12 @@ function maybeEncounter() {
    themselves on a weekly / monthly schedule, catching up on boot.
 ============================================================ */
 // advance a timestamp by one period; monthly clamps to the month's last day
-// (e.g. Jan 31 -> Feb 28) so a "31st" rule never skips short months
-function addPeriod(ts, freq) {
+// (e.g. Jan 31 -> Feb 28). `anchor` is the rule's own day of the month, so a
+// "31st" rule goes back to the 31st after a short month
+function addPeriod(ts, freq, anchor) {
   const d = new Date(ts);
   if (freq === 'weekly') { d.setDate(d.getDate() + 7); return d.getTime(); }
-  const day = d.getDate();
+  const day = anchor || d.getDate();
   d.setDate(1);
   d.setMonth(d.getMonth() + 1);
   const dim = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
@@ -2872,7 +2881,7 @@ function runRecurring() {
         owner: (r.owner === 'p2' ? 'p2' : 'p1'),
       });
       r.lastRun = r.nextDue;
-      r.nextDue = addPeriod(r.nextDue, r.freq);
+      r.nextDue = addPeriod(r.nextDue, r.freq, r.day);
       added += 1; guard += 1;
     }
   });
@@ -2888,7 +2897,6 @@ function renderRecurring() {
   if (els.recurSub) els.recurSub.textContent = list.length ? ' · ' + list.length + ' ACTIVE' : '';
   els.recurList.innerHTML = '';
   list.slice().sort((a, b) => a.nextDue - b.nextDue).forEach((r) => {
-    const c = catInfo(r.type, r.category);
     const next = new Date(r.nextDue).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
     const row = document.createElement('div');
     row.className = 'recur-row';
@@ -2917,7 +2925,7 @@ function renderHorizon() {
     let due = r.nextDue, guard = 0;
     while (due && due <= cap && guard < 60) {
       if (due >= now) events.push({ due, type: r.type, amount: r.amount, desc: r.desc });
-      due = addPeriod(due, r.freq); guard += 1;
+      due = addPeriod(due, r.freq, r.day); guard += 1;
     }
   });
   if (!events.length) { box.hidden = true; box.innerHTML = ''; return; }
@@ -3155,7 +3163,6 @@ function renderCatRing() {
   const spent = catSpend(id);
   const ratio = spent / limit;
   const over = spent > limit;
-  const c = catInfo('expense', id);
   const hex = over ? '#ff5d5d' : ratio > 0.8 ? '#ffd23f' : '#4be35a';
   const fill = document.getElementById('catRingFill');
   fill.style.strokeDasharray = CAT_RING_CIRC.toFixed(2);
@@ -3277,7 +3284,7 @@ function addTx(e) {
   if (rep === 'weekly' || rep === 'monthly') {
     state.recurring.push({
       id: newId(), type: currentType, desc, amount, category, owner,
-      freq: rep, nextDue: addPeriod(pickerDate, rep), lastRun: pickerDate,
+      freq: rep, nextDue: addPeriod(pickerDate, rep), lastRun: pickerDate, day: new Date(pickerDate).getDate(),
     });
     showToast('🔁 REPEAT SET: ' + freqLabel(rep) + ' "' + desc + '"');
   }
@@ -3500,7 +3507,7 @@ function exportBackup() {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = 'octrovebox-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+  a.download = 'octrovebox-backup-' + todayStr() + '.json';
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -3534,13 +3541,17 @@ function applySave(data) {
   // ids end up in markup, so anything that isn't a plain id gets a new one
   const rows = (v) => (Array.isArray(v) ? v : []).filter(obj)
     .map((r) => ({ ...r, id: /^[\w.-]+$/.test(String(r.id)) ? r.id : newId() }));
-  state.transactions = data.transactions;
+  state.transactions = rows(data.transactions);
   state.openingBalance = Number(data.openingBalance) || 0;
   state.budget = Number(data.budget) || 0;
   state.goal = (data.goal && data.goal.target)
     ? { name: String(data.goal.name || 'SAVINGS QUEST'), target: Number(data.goal.target) }
     : null;
-  state.catBudgets = (data.catBudgets && typeof data.catBudgets === 'object') ? data.catBudgets : {};
+  state.catBudgets = {};
+  CATEGORIES.expense.forEach((c) => {
+    const lim = obj(data.catBudgets) ? Number(data.catBudgets[c.id]) : 0;
+    if (lim > 0) state.catBudgets[c.id] = lim;
+  });
   state.questsDone = Array.isArray(data.questsDone) ? data.questsDone : [];
   state.theme = data.theme || 'default';
   state.themesSeen = Array.isArray(data.themesSeen) ? data.themesSeen : [];
@@ -3564,7 +3575,7 @@ function applySave(data) {
   state.bountyStreak = Number(data.bountyStreak) || 0;
   state.bountyClaimed = data.bountyClaimed || '';
   state.currency = (data.currency && CURRENCIES[data.currency]) ? data.currency : 'IDR';
-  state.recurring = Array.isArray(data.recurring) ? data.recurring : [];
+  state.recurring = rows(data.recurring);
   state.invest = rows(data.invest);
   state.debts = rows(data.debts);
   state.debtBudget = Math.max(0, Number(data.debtBudget) || 0);
@@ -4497,6 +4508,19 @@ function init() {
 }
 init();
 
+/* ---- A phone can keep the app open for days: on the first look of a new day,
+   move the form to today, log what fell due and refresh the monthly numbers. */
+let shownDay = todayStr();
+document.addEventListener('visibilitychange', () => {
+  const today = todayStr();
+  if (document.hidden || !appReady || today === shownDay) return;
+  if (!editingId && tsToYmd(pickerDate) === shownDay) setDateToday();
+  shownDay = today;
+  const added = runRecurring();
+  renderAll();
+  if (added) showToast('🔁 ' + added + ' RECURRING ENTR' + (added > 1 ? 'IES' : 'Y') + ' LOGGED');
+});
+
 /* ---- Durability: ask the browser to KEEP our data ----
    Guards against eviction under storage pressure and Safari's 7-day clear of
    un-installed sites — the biggest cause of silent data loss for a local-only
@@ -4796,7 +4820,6 @@ function bgDpr() {
     ctx.clearRect(0, 0, w, h);
     painted = true;
     if (mode.kind === 'rain') {                  // fast diagonal rain + occasional lightning
-      const mob = w <= 600;
       ctx.strokeStyle = 'rgba(150,185,255,.32)';
       ctx.lineWidth = 2; ctx.beginPath();
       for (const p of parts) { p.y += p.sp * step; p.x += p.sp * 0.28 * step; if (p.y > h) { p.y = -p.len; p.x = Math.random() * w; } ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.sp * 0.5, p.y - p.len); }
