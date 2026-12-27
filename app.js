@@ -166,7 +166,7 @@ function parseQuickAdd(input) {
 function makeTx(o) {
   return {
     id: newId(), date: o.date || Date.now(), type: o.type,
-    desc: (o.desc || '').slice(0, 28), amount: o.amount,
+    desc: (o.desc || '').replace(/\s+/g, ' ').trim().slice(0, 28), amount: o.amount,
     category: o.category || 'other', owner: o.owner || activePlayer(),
   };
 }
@@ -265,6 +265,8 @@ const els = {
   btnExpense: $('btnExpense'), btnIncome: $('btnIncome'), submit: $('submitBtn'),
   list: $('txList'), emptyState: $('emptyState'), logMore: $('logMore'),
   recent: $('recentList'), recentEmpty: $('recentEmpty'), seeAll: $('seeAll'),
+  catPick: $('catPick'), amountRead: $('amountRead'), againBox: $('againBox'), againList: $('againList'),
+  undoBar: $('undoBar'), undoText: $('undoText'), undoBtn: $('undoBtn'),
   sheet: $('entrySheet'), sheetCard: $('entryCard'), sheetTitle: $('entryTitle'),
   entryMore: $('entryMore'), entryWhen: $('entryWhen'), repeatField: $('repeatField'), quickBox: $('quickBox'),
   catFilter: $('catFilter'), monthFilter: $('monthFilter'), logSummary: $('logSummary'),
@@ -883,13 +885,33 @@ function renderList() {
     ? `${items.length} ${anyFilter ? 'MATCH' : 'ENTR' + (items.length === 1 ? 'Y' : 'IES')} · <span class="sum-net ${net >= 0 ? 'pos' : 'neg'}">${net >= 0 ? '+' : ''}${fmt(net)}</span>`
     : '';
 
-  els.list.replaceChildren(...items.slice(0, logRows).map(txRow));
+  // under one heading per day, with what that day added up to
+  const dayNet = {};
+  items.forEach((t) => { const d = tsToYmd(txDate(t)); dayNet[d] = (dayNet[d] || 0) + (t.type === 'income' ? t.amount : -t.amount); });
+  let day = '';
+  els.list.replaceChildren(...items.slice(0, logRows).flatMap((t) => {
+    const d = tsToYmd(txDate(t));
+    if (d === day) return [txRow(t, true)];
+    day = d;
+    return [dayHead(t, dayNet[d]), txRow(t, true)];
+  }));
   els.logMore.hidden = items.length <= logRows;
   els.logMore.textContent = 'SHOW MORE (' + (items.length - logRows) + ')';
 }
 
-// one entry, as drawn on HOME and on the QUEST LOG page
-function txRow(t) {
+function dayName(ts) {
+  const d = tsToYmd(ts), y = new Date(); y.setDate(y.getDate() - 1);
+  return d === todayStr() ? 'TODAY' : d === tsToYmd(y.getTime()) ? 'YESTERDAY' : fmtDateLabel(ts);
+}
+function dayHead(t, net) {
+  const li = document.createElement('li');
+  li.className = 'day-head';
+  li.innerHTML = `<span>${dayName(txDate(t))}</span><span>${net > 0 ? '+' : ''}${fmt(net)}</span>`;
+  return li;
+}
+
+// one entry, as drawn on HOME and on the QUEST LOG page (there the date is in the day heading)
+function txRow(t, underDay) {
   const c = catInfo(t.type, t.category);
   const li = document.createElement('li');
   li.className = 'tx-item';
@@ -904,7 +926,7 @@ function txRow(t) {
     <span class="tx-icon" style="background:${CAT_COLORS[t.category] || '#2e2e63'}22;border-color:${CAT_COLORS[t.category] || '#050510'}">${c.icon}</span>
     <span class="tx-body">
       <span class="tx-desc">${escapeHtml(t.desc)}</span>
-      <span class="tx-meta">${c.name} · ${date}${ownerBadge}</span>
+      <span class="tx-meta">${c.name}${underDay === true ? '' : ' · ' + date}${ownerBadge}</span>
     </span>
     <span class="tx-amount ${t.type}">${t.type === 'income' ? '+' : '-'}${fmt(t.amount).replace('-','')}</span>
     <span class="tx-actions">
@@ -2033,7 +2055,8 @@ function renderJars() {
     e.preventDefault();
     const p = resolve();
     if (!p) { sfx.error(); shake(form); return; }
-    state.transactions.push(makeTx(p));
+    const tx = makeTx(p);
+    state.transactions.push(tx);
     learnCategory(p.desc, p.type, p.category);
     save(); saveBlink();
     closeEntry();
@@ -2041,6 +2064,7 @@ function renderJars() {
     renderAll();
     if (p.type === 'income') flyCoinsTo(els.balanceCard); else hitBoss(p.amount);
     showToast(`${arrow(p.type)} ${fmt(p.amount)} · ${p.desc}`);
+    warnTwice(tx, 0);
     input.value = ''; preview.hidden = true;
   });
   syncQuickAddType();   // set the initial QUICK SPEND / ▼ label
@@ -3162,14 +3186,96 @@ function renderQuestBoard() {
 /* ============================================================
    CATEGORY DROPDOWN
 ============================================================ */
+const HABIT_DAYS = 90;            // "often" means within this many days
+const recentOfType = () => {
+  const since = Date.now() - HABIT_DAYS * 86400000;
+  return state.transactions.filter((t) => t.type === currentType && txDate(t) >= since);
+};
+// the categories you use most come first; the first one is preselected
 function fillCategories() {
-  els.category.innerHTML = '';
-  CATEGORIES[currentType].forEach((c) => {
-    const opt = document.createElement('option');
-    opt.value = c.id;
-    opt.textContent = c.icon + '  ' + c.name;
-    els.category.appendChild(opt);
+  const uses = {};
+  recentOfType().forEach((t) => { uses[t.category] = (uses[t.category] || 0) + 1; });
+  const cats = CATEGORIES[currentType].slice().sort((a, b) => (uses[b.id] || 0) - (uses[a.id] || 0));
+  els.category.replaceChildren(...cats.map((c) => new Option(c.name, c.id)));
+  els.catPick.classList.toggle('by-three', cats.length === 6);
+  els.catPick.innerHTML = cats.map((c) =>
+    `<button type="button" class="cat-btn" data-cat="${c.id}"><span class="cat-ico" aria-hidden="true">${c.icon}</span>${c.name}</button>`).join('');
+  markCategory();
+}
+function markCategory() {
+  els.catPick.querySelectorAll('.cat-btn').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.cat === els.category.value)));
+}
+
+/* ---- ADD AGAIN: entries logged at least twice lately ---- */
+const AGAIN_MAX = 4;
+function againEntries() {
+  const auto = new Set((state.recurring || []).filter((r) => r.type === currentType).map((r) => String(r.desc).toLowerCase()));
+  const seen = new Map();
+  recentOfType().forEach((t) => {
+    const name = String(t.desc).toLowerCase();
+    if (auto.has(name)) return;                       // REPEAT already logs these
+    const key = t.category + '|' + name, s = seen.get(key);
+    if (!s) seen.set(key, { n: 1, last: t });
+    else { s.n += 1; if (byNewest(t, s.last) < 0) s.last = t; }
   });
+  return [...seen.values()].filter((s) => s.n > 1)
+    .sort((a, b) => b.n - a.n || byNewest(a.last, b.last)).slice(0, AGAIN_MAX).map((s) => s.last);
+}
+function renderAgain() {
+  const list = editingId == null ? againEntries() : [];
+  els.againBox.hidden = !list.length;
+  els.againList.innerHTML = list.map((t) => `<button type="button" class="again-btn" data-id="${t.id}">
+      <span class="cat-ico" aria-hidden="true">${catInfo(t.type, t.category).icon}</span>
+      <span class="again-text"><span class="again-name">${escapeHtml(t.desc)}</span><span>${fmt(t.amount)}</span></span>
+    </button>`).join('');
+}
+// take a just-logged entry out again, with the XP it gave
+function takeBack(tx, xp) {
+  state.transactions = state.transactions.filter((t) => t !== tx);
+  state.bonusXp = Math.max(0, (state.bonusXp || 0) - xp);
+}
+// the same name and amount on the same day is often a double entry
+function warnTwice(tx, xp) {
+  const day = tsToYmd(txDate(tx)), name = tx.desc.toLowerCase();
+  if (state.transactions.some((t) => t !== tx && t.type === tx.type && t.amount === tx.amount
+    && String(t.desc).toLowerCase() === name && tsToYmd(txDate(t)) === day)) {
+    offerUndo('ENTERED TWICE? · ' + tx.desc, () => takeBack(tx, xp));
+  }
+}
+function logAgain(id) {
+  const from = state.transactions.find((t) => t.id === Number(id));
+  if (!from) return;
+  const prevLevel = levelFor(totalXp());
+  const tx = makeTx({ type: from.type, desc: from.desc, amount: from.amount, category: from.category });
+  state.transactions.push(tx);
+  afterLog(tx, prevLevel);
+  offerUndo((tx.type === 'income' ? '▲ ' : '▼ ') + fmt(tx.amount) + ' · ' + tx.desc, () => takeBack(tx, LOG_XP));
+}
+
+/* ---- UNDO: a few seconds to take back a delete or a one-tap entry ---- */
+const UNDO_MS = 8000;
+let undo = null;                 // { txs, run, gone, timer }
+function offerUndo(text, run, gone) {
+  dropUndo();
+  // txs: a loaded slot, backup or new game replaces the list, and then there is nothing to undo
+  undo = { txs: state.transactions, run, gone, timer: setTimeout(dropUndo, UNDO_MS) };
+  els.undoText.textContent = text;
+  els.undoBar.hidden = false;
+  document.body.classList.add('has-undo');
+}
+function dropUndo() {
+  if (undo) clearTimeout(undo.timer);
+  undo = null;
+  els.undoBar.hidden = true;
+  document.body.classList.remove('has-undo');
+}
+function takeUndo() {
+  const u = undo;
+  dropUndo();
+  if (!u || u.txs !== state.transactions) return;
+  u.run();
+  save(); saveBlink(); sfx.click();
+  renderAll();
 }
 
 /* ============================================================
@@ -3185,6 +3291,7 @@ function setType(type) {
   catTouched = false;       // fresh type → let auto-categorization take over again
   applyAutoCat();
   renderCatRing();
+  renderAgain();
   sfx.click();
 }
 // the quick-entry bar reflects the active tab: QUICK SPEND vs FAST EARN
@@ -3211,6 +3318,7 @@ function applyAutoCat() {
 // decision happens at the moment of logging, not after the fact.
 const CAT_RING_CIRC = 2 * Math.PI * 15.5;   // r=15.5 in the SVG
 function renderCatRing() {
+  markCategory();
   const box = document.getElementById('catRing');
   if (!box) return;
   const id = els.category.value;
@@ -3248,9 +3356,15 @@ function fmtDateLabel(ts) {
   return new Date(ts).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' }).toUpperCase();
 }
 function setPickerDate(ts) { pickerDate = ts; els.dateLabel.textContent = fmtDateLabel(ts); showWhen(); }
+// the amount as it will be saved, so a missing or extra zero stands out
+function showAmount() {
+  const v = parseFloat(els.amount.value);
+  els.amountRead.textContent = v >= 1000 ? fmt(v) : '';
+}
 // the folded DATE & REPEAT line still says what is set inside
 function showWhen() {
   const rep = editingId == null ? els.repeatInput.value : 'off';
+  showAmount();
   els.entryWhen.textContent = (tsToYmd(pickerDate) === todayStr() ? 'TODAY' : fmtDateLabel(pickerDate)) + (rep === 'off' ? '' : ' · ' + rep.toUpperCase());
 }
 function setDateToday() { setPickerDate(Date.now()); }
@@ -3297,6 +3411,10 @@ function openEntry() {
   els.sheetTitle.textContent = editing ? 'EDIT ENTRY' : 'NEW ENTRY';
   els.repeatField.hidden = els.quickBox.hidden = editing;
   els.entryMore.open = editing;
+  if (!editing && !catTouched) { fillCategories(); applyAutoCat(); }
+  if (!editing && tsToYmd(pickerDate) === todayStr()) setDateToday();     // the time decides the order in LATEST
+  renderCatRing();
+  renderAgain();
   showWhen();
   els.sheet.hidden = false;
   document.body.classList.add('sheet-open');
@@ -3318,7 +3436,7 @@ function startEdit(id) {
   if (!tx) return;
   editingId = tx.id;
   setType(tx.type);
-  els.desc.value = tx.desc;
+  els.desc.value = tx.desc === catInfo(tx.type, tx.category).name ? '' : tx.desc;   // named after its category
   els.amount.value = tx.amount;
   els.category.value = tx.category;
   setPickerDate(txDate(tx));
@@ -3334,17 +3452,33 @@ function resetForm() {
   els.submit.textContent = submitLabel();
 }
 
+const LOG_XP = 10;               // for logging an entry — leveling rewards *playing*
+// everything that follows a new entry, however it was logged
+function afterLog(tx, prevLevel) {
+  addXp(LOG_XP);
+  save(); saveBlink();
+  closeEntry();
+  tx.type === 'income' ? sfx.coin() : sfx.spend();
+  renderAll(prevLevel);
+  if (tx.type === 'income') flyCoinsTo(els.balanceCard);   // coins fly into the balance
+  else hitBoss(tx.amount);                                 // boss takes a hit
+  bumpCombo();       // rapid-logging combo multiplier
+  maybeEncounter();  // a chance at a random RPG event
+  if (window.maybeShowInstallBanner) window.maybeShowInstallBanner(); // nudge to install once engaged
+}
+
 function addTx(e) {
   e.preventDefault();
-  const desc = els.desc.value.trim();
+  const named = els.desc.value.trim();
+  const desc = named || catInfo(currentType, els.category.value).name;     // no name → the category's
   const amount = parseFloat(els.amount.value);
-  if (!desc || !(amount > 0)) { sfx.error(); shake(els.form); return; }
+  if (!(amount > 0)) { sfx.error(); shake(els.form); els.amount.focus(); return; }
 
   // edit mode: update the existing entry and exit
   if (editingId != null) {
     const tx = state.transactions.find((t) => t.id === editingId);
     if (tx) { tx.type = currentType; tx.desc = desc; tx.amount = amount; tx.category = els.category.value; tx.date = pickerDate; }
-    learnCategory(desc, currentType, els.category.value);
+    learnCategory(named, currentType, els.category.value);
     editingId = null;
     save(); saveBlink(); sfx.click();
     renderAll();
@@ -3359,17 +3493,10 @@ function addTx(e) {
   const prevLevel = levelFor(totalXp());
 
   const category = els.category.value;
-  learnCategory(desc, currentType, category);   // adapt future guesses to your wording
+  learnCategory(named, currentType, category);   // adapt future guesses to your wording
   const owner = activePlayer();
-  state.transactions.push({
-    id: newId(),
-    date: pickerDate,
-    type: currentType,
-    desc,
-    amount,
-    category,
-    owner,
-  });
+  const tx = makeTx({ date: pickerDate, type: currentType, desc, amount, category, owner });
+  state.transactions.push(tx);
 
   showToast((currentType === 'income' ? '▲ ' : '▼ ') + fmt(amount) + ' · ' + desc);   // the panel can be open on any tab
   // "repeat" set → also create an auto-pilot rule, due one period from this entry
@@ -3382,17 +3509,8 @@ function addTx(e) {
     showToast('🔁 REPEAT SET: ' + freqLabel(rep) + ' "' + desc + '"');
   }
   if (els.repeatInput) els.repeatInput.value = 'off';
-  addXp(10);            // +10 XP for logging an entry — leveling now rewards *playing*
-  save(); saveBlink();
-  closeEntry();
-
-  currentType === 'income' ? sfx.coin() : sfx.spend();
-  renderAll(prevLevel);
-  if (currentType === 'income') flyCoinsTo(els.balanceCard); // coins fly into the balance
-  if (currentType === 'expense') hitBoss(amount); // boss takes a hit
-  bumpCombo();       // rapid-logging combo multiplier
-  maybeEncounter();  // a chance at a random RPG event
-  if (window.maybeShowInstallBanner) window.maybeShowInstallBanner(); // nudge to install once engaged
+  afterLog(tx, prevLevel);
+  if (rep === 'off') warnTwice(tx, LOG_XP);
 
   els.form.reset();
   setDateToday();
@@ -3401,10 +3519,15 @@ function addTx(e) {
 }
 
 function deleteTx(id) {
-  state.transactions = state.transactions.filter((t) => t.id !== Number(id));
+  const tx = state.transactions.find((t) => t.id === Number(id));
+  if (!tx) return;
+  // deleting several in a row adds them to the same UNDO
+  const gone = undo && undo.gone && undo.txs === state.transactions ? [...undo.gone, tx] : [tx];
+  state.transactions = state.transactions.filter((t) => t !== tx);
   save();
   sfx.delete();
   renderAll();
+  offerUndo(gone.length > 1 ? gone.length + ' ENTRIES DELETED' : 'DELETED · ' + tx.desc, () => state.transactions.push(...gone), gone);
 }
 
 /* ---- starting balance editor ---- */
@@ -3744,7 +3867,8 @@ function convertAmounts(rate, to) {
   state.bonusXp = xp - totals().income;
 }
 function switchCurrency(to, rate) {
-  // anything half-typed is still in the old currency
+  // anything half-typed or just deleted is still in the old currency
+  dropUndo();
   if (editingId != null || els.amount.value) resetForm();
   [els.startEditor, els.budgetEditor, els.goalEditor].forEach((e) => e.classList.add('hidden'));
   ['catBudgetInput', 'jarTarget', 'farmInvested', 'farmValue', 'debtTotal', 'debtMin'].forEach((id) => { const i = memEl(id); if (i) i.value = ''; });
@@ -4486,11 +4610,22 @@ els.seeAll.addEventListener('click', () => { sfx.click(); logRows = LOG_STEP; re
 $('logBack').addEventListener('click', () => { sfx.click(); window.goToTab('home'); });
 els.logMore.addEventListener('click', () => { sfx.click(); logRows += LOG_STEP; renderList(); });
 
+els.undoBtn.addEventListener('click', takeUndo);
+els.againList.addEventListener('click', (e) => { const b = e.target.closest('.again-btn'); if (b) logAgain(b.dataset.id); });
+els.catPick.addEventListener('click', (e) => {
+  const b = e.target.closest('.cat-btn');
+  if (!b) return;
+  els.category.value = b.dataset.cat;
+  els.category.dispatchEvent(new Event('change'));
+  sfx.click();
+});
+
 // the entry panel
 $('addBtn').addEventListener('click', () => { sfx.click(); openEntry(); });
 $('entryClose').addEventListener('click', () => { sfx.click(); closeEntry(); });
 els.sheet.addEventListener('click', (e) => { if (e.target === els.sheet) closeEntry(); });
 els.repeatInput.addEventListener('change', showWhen);
+els.amount.addEventListener('input', showAmount);
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || els.sheet.hidden || lockOpen()) return;
   if (els.calOverlay.hidden) closeEntry(); else els.calOverlay.hidden = true;
@@ -5421,11 +5556,13 @@ if (state.musicOn) {
 /* ============================================================
    BOT LAB — paper-trading bots on REAL market data
    --------------------------------------------------------------
-   A self-contained module: pick a coin + a bot strategy, pull real
-   price history from CoinGecko (keyless, browser-callable), then run
-   the strategy as a paper trader over the window starting from a
-   virtual $10,000. Shows the bot's simulated track record, what it
-   would do right now, and how it compares to simply buying & holding.
+   A self-contained module: pick an instrument + a bot strategy, pull five
+   years of real daily prices from Yahoo Finance, then run the strategy as
+   a paper trader from a virtual 10,000. Kept honest on purpose:
+   - signals warm up on older prices, so a short range still trades;
+   - a signal at one close is only traded at the NEXT close;
+   - both sides pay fees and get dividends (adjusted close);
+   - every reading comes with how often it was right before.
    Strictly simulated — it never places a real order or moves money.
 ============================================================ */
 (function botLab() {
@@ -5445,12 +5582,15 @@ if (state.musicOn) {
   const elSignal = document.getElementById('botSignal');
   const elChart = document.getElementById('botChart');
   const elStats = document.getElementById('botStats');
+  const elTrack = document.getElementById('botTrack');
   const elOutlook = document.getElementById('botOutlook');
   const elRisk = document.getElementById('botRisk');
   const elLog = document.getElementById('botLog');
 
   const START_CASH = 10000;     // virtual paper capital
-  const FEE = 0.001;            // 0.1% per simulated trade
+  const FEES = { gold: [0.001, 0.001], id: [0.0015, 0.0025] };   // buy, sell; an IDX sale includes 0.1% tax
+  const DAY = 864e5;
+  const QUARTER = 63, AHEAD = 20, READ_BARS = 120;               // in trading days
   const FALLBACK_IDR = 16000;   // approx USD→IDR used only if the FX feed is unreachable
   let runToken = 0;             // guards against a stale fetch overwriting a newer run
 
@@ -5570,35 +5710,64 @@ if (state.musicOn) {
     return pos;
   }
 
-  /* ---- paper-trading backtest over the price series ---- */
-  function backtest(series, pos) {
-    const prices = series.map((d) => d.p);
+  /* ---- paper trading from bar `from` to bar `to`. pos[i] is what the bot wants
+     after seeing close i, so it can act at close i+1 at the earliest.
+     p = price as quoted, a = price with dividends put back in. ---- */
+  function backtest(series, pos, from, to, fees) {
+    const [buyFee, sellFee] = fees;
     let cash = START_CASH, units = 0, entry = null, wins = 0, rt = 0;
     const trades = [], equity = [], hold = [];
-    const startUnits = START_CASH / prices[0];
-    for (let i = 0; i < series.length; i++) {
-      const price = prices[i];
-      if (pos[i] === 1 && units === 0) {
-        units = (cash * (1 - FEE)) / price; cash = 0; entry = price;
-        trades.push({ t: series[i].t, side: 'BUY', price });
-      } else if (pos[i] === 0 && units > 0) {
-        cash = units * price * (1 - FEE); rt++; if (price > entry) wins++;
-        trades.push({ t: series[i].t, side: 'SELL', price, pnl: (price / entry - 1) * 100 });
-        units = 0; entry = null;
+    const holdUnits = START_CASH * (1 - buyFee) / series[from].a;
+    for (let i = from; i <= to; i++) {
+      const { t, p, a } = series[i], want = pos[i - 1];
+      if (want === 1 && units === 0) {
+        entry = { cash, p };
+        units = cash * (1 - buyFee) / a; cash = 0;
+        trades.push({ t, side: 'BUY', price: p });
+      } else if (want === 0 && units > 0) {
+        cash = units * a * (1 - sellFee); units = 0;
+        rt++; if (cash > entry.cash) wins++;
+        trades.push({ t, side: 'SELL', price: p, pnl: (cash / entry.cash - 1) * 100 });
       }
-      equity.push(cash + units * price);
-      hold.push(startUnits * price);
+      equity.push(cash + units * a);
+      hold.push(holdUnits * a);
     }
-    let peak = -Infinity, mdd = 0;
-    for (const e of equity) { if (e > peak) peak = e; const dd = (peak - e) / peak; if (dd > mdd) mdd = dd; }
-    const finalEq = equity[equity.length - 1];
+    const gain = (e) => (e[e.length - 1] / START_CASH - 1) * 100;
     return {
-      equity, hold, trades,
-      ret: (finalEq / START_CASH - 1) * 100,
-      holdRet: (hold[hold.length - 1] / START_CASH - 1) * 100,
-      finalEq, nTrades: trades.length, winRate: rt ? (wins / rt) * 100 : 0, rt,
-      mdd: mdd * 100, inPosition: units > 0,
+      equity, hold, trades, ret: gain(equity), holdRet: gain(hold),
+      nTrades: trades.length, winRate: rt ? (wins / rt) * 100 : 0, rt,
+      mdd: worstFall(equity), holdMdd: worstFall(hold), inPosition: units > 0,
     };
+  }
+  function worstFall(line) {
+    let peak = -Infinity, worst = 0;
+    for (const v of line) { if (v > peak) peak = v; worst = Math.max(worst, (peak - v) / peak); }
+    return worst * 100;
+  }
+  // bars a strategy needs before its first signal means anything
+  const warmup = (strat, prm) => (strat === 'sma' ? prm.slow : strat === 'breakout' ? prm.look + 1 : 21);
+
+  /* ---- the bot over all the history we have: once end to end, and quarter by
+     quarter, because one lucky stretch can carry a whole backtest ---- */
+  function trackRecord(series, pos, first, fees) {
+    const end = series.length - 1;
+    let quarters = 0, better = 0;
+    for (let to = end; to - QUARTER >= first; to -= QUARTER) {
+      const q = backtest(series, pos, to - QUARTER, to, fees);
+      quarters++; if (q.ret > q.holdRet + 0.05) better++;
+    }
+    const all = backtest(series, pos, first, end, fees);
+    return { ...all, quarters, better, years: (series[end].t - series[first].t) / DAY / 365.25 };
+  }
+  // what the price did after this same reading in the past, next to any other day
+  function readRecord(series, bias) {
+    let n = 0, up = 0, all = 0, allUp = 0;
+    for (let e = READ_BARS; e + AHEAD < series.length; e += 5) {
+      const rose = series[e + AHEAD].a > series[e].a;
+      all++; if (rose) allUp++;
+      if (analyze(series.slice(e - READ_BARS + 1, e + 1)).bias === bias) { n++; if (rose) up++; }
+    }
+    return { n, up: n ? up / n * 100 : 0, any: all ? allUp / all * 100 : 0 };
   }
 
   /* ---- on-device trend analysis: a plain-language read of PAST price action.
@@ -5654,13 +5823,13 @@ if (state.musicOn) {
     }
     score = clamp(score, -100, 100);
     const bias = score > 22 ? 'BULLISH' : score < -22 ? 'BEARISH' : 'NEUTRAL';
-    const conf = Math.min(95, 35 + Math.abs(score) * 0.6);
-    return { last, smaS, smaL, wS, wL, slopePct, rsi, recRet, volPct, hi, lo, toHi, toLo, score, bias, conf };
+    return { last, smaS, smaL, wS, wL, slopePct, rsi, recRet, volPct, hi, lo, toHi, toLo, score, bias };
   }
   function trendWord(a) {
-    if (a.slopePct > 0.4) return ['UPTREND', 'good', '📈'];
-    if (a.slopePct < -0.4) return ['DOWNTREND', 'bad', '📉'];
-    return ['SIDEWAYS', 'warn', '➡️'];
+    // the average lags: when price has already crossed it, say it is turning
+    if (a.slopePct > 0.4) return a.bias === 'BEARISH' ? ['TURNING DOWN', 'bad', '📉', 'turning down'] : ['UPTREND', 'good', '📈', 'in an uptrend'];
+    if (a.slopePct < -0.4) return a.bias === 'BULLISH' ? ['TURNING UP', 'good', '📈', 'turning up'] : ['DOWNTREND', 'bad', '📉', 'in a downtrend'];
+    return ['SIDEWAYS', 'warn', '➡️', 'moving sideways'];
   }
   function rsiWord(r) {
     if (r == null) return ['—', ''];
@@ -5675,8 +5844,19 @@ if (state.musicOn) {
     if (v >= 1.5) return ['MEDIUM', 'warn'];
     return ['LOW', 'good'];
   }
-  function renderOutlook(a, fmtP, sym) {
-    const [tw, ttone, tico] = trendWord(a);
+  // Checks every 5 days look 20 days ahead, so about four of them share one stretch
+  // of prices: the gap must beat what luck gives that smaller number of tries.
+  function readVerdict(a, rec) {
+    if (!rec) return 'Sample data: nothing to check this against.';
+    if (rec.n < 20) return 'Too few similar moments in the past to judge this reading.';
+    const base = `After ${rec.n} readings like this, the price was higher 20 trading days later ${rec.up.toFixed(0)}% of the time. On any day: ${rec.any.toFixed(0)}%. `;
+    if (a.bias === 'NEUTRAL') return base;
+    const edge = a.bias === 'BULLISH' ? rec.up - rec.any : rec.any - rec.up;
+    const luck = 100 / Math.sqrt(rec.n / 4);
+    return base + (edge > luck ? 'More than luck usually gives, but only in the past.' : 'No better than chance.');
+  }
+  function renderOutlook(a, fmtP, sym, rec) {
+    const [tw, ttone, tico, tphrase] = trendWord(a);
     const [rw, rtone] = rsiWord(a.rsi);
     const [vw, vtone] = volWord(a.volPct);
     const biasTone = a.bias === 'BULLISH' ? 'good' : a.bias === 'BEARISH' ? 'bad' : 'warn';
@@ -5685,31 +5865,40 @@ if (state.musicOn) {
     const maPhrase = aboveBoth ? `trading above both its ${a.wS}- and ${a.wL}-day averages`
       : belowBoth ? `trading below both its ${a.wS}- and ${a.wL}-day averages`
       : 'hovering around its moving averages';
-    let guidance;
-    if (a.bias === 'BULLISH') guidance = (a.rsi != null && a.rsi >= 70)
-      ? 'The rise looks stretched; dips are common after this.'
-      : 'The trend leans up.';
-    else if (a.bias === 'BEARISH') guidance = (a.rsi != null && a.rsi <= 30)
-      ? 'Selling looks exhausted; short bounces can happen.'
-      : 'The trend leans down.';
-    else guidance = 'No clear direction.';
+    const guidance = a.bias === 'BULLISH' ? 'The trend leans up.'
+      : a.bias === 'BEARISH' ? 'The trend leans down.' : 'No clear direction.';
     const summary =
-      `${sym} is in a ${tw.toLowerCase()}, ${maPhrase}. ` +
+      `${sym} is ${tphrase}, ${maPhrase}. ` +
       `${a.recRet >= 0 ? 'Up' : 'Down'} ${Math.abs(a.recRet).toFixed(1)}% over the last week. ` +
-      `Resistance near ${fmtP(a.hi)} (+${a.toHi.toFixed(1)}%), support near ${fmtP(a.lo)} (−${a.toLo.toFixed(1)}%). ` +
+      `Six-month high ${fmtP(a.hi)} (+${a.toHi.toFixed(1)}%), low ${fmtP(a.lo)} (−${a.toLo.toFixed(1)}%). ` +
       guidance;
     elOutlook.innerHTML =
-      `<div class="bo-head"><span class="bo-title">🤖 AI MARKET OUTLOOK</span>` +
+      `<div class="bo-head"><span class="bo-title">📈 TREND READING</span>` +
       `<span class="bo-bias ${biasTone}">${a.bias}</span></div>` +
-      `<div class="bo-conf"><span class="bo-conf-bar"><i style="width:${a.conf.toFixed(0)}%"></i></span>` +
-      `<span class="bo-conf-n">${a.conf.toFixed(0)}% conviction</span></div>` +
       `<div class="bo-factors">` +
         `<span class="bo-f ${ttone}">${tico} ${tw}</span>` +
         `<span class="bo-f ${rtone}">RSI ${a.rsi == null ? '—' : a.rsi.toFixed(0)} · ${rw}</span>` +
         `<span class="bo-f ${vtone}">VOL ${vw}</span>` +
       `</div>` +
       `<p class="bo-read">${escapeHtml(summary)}</p>` +
-      `<p class="bo-note">Based on past prices. Not a prediction.</p>`;
+      `<p class="bo-check"><b>WAS IT RIGHT BEFORE?</b> ${escapeHtml(readVerdict(a, rec))}</p>`;
+  }
+
+  /* ---- BOT REPORT CARD: the whole history, not just the range on the chart ---- */
+  function renderTrack(tr) {
+    elTrack.hidden = !tr;
+    if (!tr) return;
+    const ahead = tr.ret > tr.holdRet, calmer = tr.holdMdd - tr.mdd;
+    const yrs = tr.years.toFixed(1).replace('.0', '');
+    const verdict = (ahead ? 'The bot came out ahead of holding.' : 'Simply holding did better.') +
+      (calmer >= 3 ? ' The bot fell less on the way.' : calmer <= -3 ? ' The bot also fell harder on the way.' : '');
+    elTrack.innerHTML =
+      `<div class="bo-head"><span class="bo-title">🤖 BOT REPORT CARD</span>` +
+      `<span class="bo-bias ${ahead ? 'good' : 'warn'}">${yrs} YEARS</span></div>` +
+      `<table class="bt-table"><tr><td></td><th scope="col">BOT</th><th scope="col">HOLD</th></tr>` +
+      `<tr><th scope="row">Result</th><td>${pct(tr.ret)}</td><td>${pct(tr.holdRet)}</td></tr>` +
+      `<tr><th scope="row">Worst fall</th><td>-${tr.mdd.toFixed(0)}%</td><td>-${tr.holdMdd.toFixed(0)}%</td></tr></table>` +
+      `<p class="bo-read">${verdict}` + (tr.quarters >= 4 ? ` Quarter by quarter, it beat holding ${tr.better} times out of ${tr.quarters}.` : '') + `</p>`;
   }
 
   /* ---- RISK LENS: translates the raw volatility / drawdown numbers into a
@@ -5722,13 +5911,13 @@ if (state.musicOn) {
     if (lvl >= 1) return "🎯 Don't put everything in one basket.";
     return "🎯 Past results don't predict the future.";
   }
-  function renderRiskLens(a, res, ccy) {
+  function renderRiskLens(a, res, fall, ccy) {
     if (!elRisk) return;
     const fmtMoney = (v) => money(v, ccy, false);   // always plain cash, even for an index
     const vol = a.volPct;        // typical daily move, %
-    const dd = res.mdd;          // worst peak-to-trough fall, %
+    const dd = fall.pct;         // worst peak-to-trough fall of the price itself, %
     // combined 0..100 risk score: how bouncy day-to-day + how deep the worst fall
-    const score = clamp(vol * 13 + dd * 1.3, 0, 100);
+    const score = clamp(vol * 13 + dd * 0.9, 0, 100);
     const lvl = score >= 75 ? 3 : score >= 50 ? 2 : score >= 25 ? 1 : 0;  // LOW·MODERATE·HIGH·VERY HIGH
     const LABELS = ['LOW RISK', 'MODERATE RISK', 'HIGH RISK', 'VERY HIGH RISK'];
     const TONES = ['good', 'warn', 'bad', 'bad'];
@@ -5746,14 +5935,14 @@ if (state.musicOn) {
       ['🎢', 'DAY-TO-DAY SWING',
         `About ${vol.toFixed(1)}% a day: ±${fmtMoney(swing)} on ${fmtMoney(stake)}.`,
         volWord(vol)[1] || 'good'],
-      ['🕳️', 'WORST FALL HERE',
+      ['🕳️', 'WORST FALL IN ' + fall.span,
         `${dd.toFixed(0)}% down: ${fmtMoney(stake)} would have shrunk to ${fmtMoney(worstLeft)}.`,
         dd >= 25 ? 'bad' : dd >= 12 ? 'warn' : 'good'],
     ];
     if (res.rt) {
       const perTen = Math.max(0, Math.min(10, Math.round(res.winRate / 10)));
       factors.push(['🎯', 'BOT HIT RATE',
-        `${perTen} of every 10 trades made a profit.`,
+        `About ${perTen} of every 10 trades made a profit after fees (${res.rt} closed).`,
         res.winRate >= 50 ? 'good' : 'warn']);
     }
     elRisk.innerHTML =
@@ -5778,12 +5967,11 @@ if (state.musicOn) {
     try { return await fetch(url, Object.assign(base, opts || {})); }
     finally { clearTimeout(timer); }
   }
-  async function fetchHistory(market, id, days) {
-    // Yahoo Finance daily candles for both metals and IDX. Try each relay in
-    // turn (only our own today); caller goes synthetic if all
-    // fail.
-    const range = days <= 30 ? '1mo' : days <= 90 ? '3mo' : '1y';
-    const yahoo = 'https://query1.finance.yahoo.com/v8/finance/chart/' + id + '?range=' + range + '&interval=1d';
+  async function fetchHistory(id) {
+    // Five years of Yahoo daily candles whatever the range on show: the older ones
+    // warm the signals up and give the report card. Try each relay in turn (only
+    // our own today); the caller goes synthetic if all fail.
+    const yahoo = 'https://query1.finance.yahoo.com/v8/finance/chart/' + id + '?range=5y&interval=1d';
     let lastErr;
     for (const prox of PROXIES) {
       try {
@@ -5793,8 +5981,9 @@ if (state.musicOn) {
         const res = j && j.chart && j.chart.result && j.chart.result[0];
         if (!res || !res.timestamp) throw new Error('no data');
         const close = res.indicators.quote[0].close || [];
-        const series = res.timestamp.map((t, i) => ({ t: t * 1000, p: close[i] })).filter((d) => d.p != null);
-        if (series.length < 5) throw new Error('no data');
+        const adj = (res.indicators.adjclose && res.indicators.adjclose[0].adjclose) || close;
+        const series = res.timestamp.map((t, i) => ({ t: t * 1000, p: close[i], a: adj[i] })).filter((d) => d.p > 0 && d.a > 0);
+        if (series.length < 30) throw new Error('no data');
         return { live: true, series };
       } catch (e) { lastErr = e; }
     }
@@ -5802,9 +5991,8 @@ if (state.musicOn) {
   }
   // USD→IDR daily candles (Yahoo "IDR=X"), used to price metals in rupiah.
   // Returns a date→rate map (+ first/latest) or null if the feed is unreachable.
-  async function fetchFx(days) {
-    const range = days <= 30 ? '1mo' : days <= 90 ? '3mo' : '1y';
-    const yahoo = 'https://query1.finance.yahoo.com/v8/finance/chart/IDR=X?range=' + range + '&interval=1d';
+  async function fetchFx() {
+    const yahoo = 'https://query1.finance.yahoo.com/v8/finance/chart/IDR=X?range=5y&interval=1d';
     for (const prox of PROXIES) {
       try {
         const r = await timedFetch(prox + encodeURIComponent(yahoo));
@@ -5832,19 +6020,20 @@ if (state.musicOn) {
     return series.map((d) => {
       const r = fx && fx.map.get(new Date(d.t).toISOString().slice(0, 10));
       if (r != null) rate = r;
-      return { t: d.t, p: d.p * rate };
+      return { t: d.t, p: d.p * rate, a: d.a * rate };
     });
   }
   // deterministic-ish random walk so the lab still works with no network
-  function syntheticHistory(market, id, days) {
-    const n = days <= 30 ? 60 : days <= 90 ? 90 : 250;
+  function syntheticHistory(id) {
+    const n = 500;
     const bases = { 'GC=F': 2300, 'SI=F': 30, 'PL=F': 1000, 'PA=F': 1100, 'HG=F': 4.5,
       '^JKSE': 7000, 'BBCA.JK': 9000, 'BBRI.JK': 4200, 'BMRI.JK': 6000, 'TLKM.JK': 2800, 'ASII.JK': 4800, 'GOTO.JK': 70, 'ANTM.JK': 1600 };
     const base = bases[id] || 100;
-    const series = []; let price = base * 0.85; const now = Date.now(); const stepMs = (days * 864e5) / n;
+    const series = []; let price = base * 0.85; const now = Date.now(); const stepMs = DAY * 365 / 250;
     for (let i = 0; i < n; i++) {
       price *= 1 + (Math.random() - 0.485) * 0.04;
-      series.push({ t: now - (n - i) * stepMs, p: Math.max(price, base * 0.01) });
+      const p = Math.max(price, base * 0.01);
+      series.push({ t: now - (n - 1 - i) * stepMs, p, a: p });
     }
     return { live: false, series };
   }
@@ -5883,7 +6072,7 @@ if (state.musicOn) {
     buildInstruments();
   }
   function buildInstruments() {
-    const m = MARKETS[elMarket.value] || MARKETS.crypto;
+    const m = MARKETS[elMarket.value] || MARKETS.gold;
     elCoin.innerHTML = m.items.map((c) => `<option value="${c.id}">${c.sym} · ${c.name}</option>`).join('');
   }
   // the price-currency toggle only makes sense for the USD-priced gold market
@@ -5915,7 +6104,7 @@ if (state.musicOn) {
   async function run() {
     if (typeof sfx !== 'undefined' && sfx.click) sfx.click();
     const market = elMarket.value, id = elCoin.value, strat = elStrat.value, days = parseInt(elRange.value, 10);
-    const mkt = MARKETS[market] || MARKETS.crypto;
+    const mkt = MARKETS[market] || MARKETS.gold;
     const item = findItem(market, id) || mkt.items[0];
     const useIdr = (market === 'gold' && elCcy && elCcy.value === 'idr');
     const prm = readParams();
@@ -5932,16 +6121,16 @@ if (state.musicOn) {
     const myRun = ++runToken;
     let data;
     try {
-      data = await fetchHistory(market, id, days);
+      data = await fetchHistory(id);
     } catch (e) {
-      data = syntheticHistory(market, id, days);
+      data = syntheticHistory(id);
     }
     // metals quote per troy ounce (copper per lb) — show a per-gram price
-    if (item.g) data = { live: data.live, series: data.series.map((d) => ({ t: d.t, p: d.p / item.g })) };
+    if (item.g) data = { live: data.live, series: data.series.map((d) => ({ t: d.t, p: d.p / item.g, a: d.a / item.g })) };
     // price metals in rupiah on request, converting each candle by that day's FX
     if (useIdr) {
       let fx = null;
-      try { fx = await fetchFx(days); } catch (e) { /* flat fallback below */ }
+      try { fx = await fetchFx(); } catch (e) { /* flat fallback below */ }
       if (myRun !== runToken) return;
       data = { live: data.live, series: toIdr(data.series, fx) };
     }
@@ -5951,33 +6140,39 @@ if (state.musicOn) {
     const ccy = useIdr ? 'IDR' : mkt.ccy;
     const fmtP = (v) => money(v, ccy, item.index);
     const series = data.series;
-    const prices = series.map((d) => d.p);
-    const pos = signals(strat, prices, prm);
-    const res = backtest(series, pos);
-    const last = prices[prices.length - 1];
+    const end = series.length - 1, fees = FEES[market] || FEES.gold;
+    const pos = signals(strat, series.map((d) => d.a), prm);
+    const first = Math.min(warmup(strat, prm), end - 1);
+    // the range on show, never earlier than the first usable signal
+    const start = Math.max(first, series.findIndex((d) => d.t >= series[end].t - days * DAY));
+    const res = backtest(series, pos, start, end, fees);
+    const last = series[end].p;
 
     // header: live price + current bot stance
-    const dayPts = Math.max(1, Math.round(series.length / days));
-    const prev = prices[Math.max(0, prices.length - 1 - dayPts)];
-    const chg = (last / prev - 1) * 100;
+    const chg = (last / series[end - 1].p - 1) * 100;
     elPrice.innerHTML = `<b>${item.sym}</b> ${fmtP(last)} <span class="${chg >= 0 ? 'up' : 'down'}">${pct(chg)}</span>`;
     const holding = res.inPosition;
     elSignal.className = 'bot-signal ' + (holding ? 'long' : 'flat');
-    elSignal.textContent = holding ? '🟢 BOT IS HOLDING' : '⚪ BOT IS WAITING';
+    elSignal.textContent = pos[end] === 1
+      ? (holding ? '🟢 BOT IS HOLDING' : '🟢 BOT BUYS NEXT DAY')
+      : (holding ? '⚪ BOT SELLS NEXT DAY' : '⚪ BOT IS WAITING');
 
     // stat grid
     elStats.innerHTML =
       statCard('BOT RETURN', pct(res.ret), res.ret >= 0 ? 'good' : 'bad') +
       statCard('BUY &amp; HOLD', pct(res.holdRet), res.holdRet >= 0 ? 'good' : 'bad') +
-      statCard('VS HODL', pct(res.ret - res.holdRet), (res.ret - res.holdRet) >= 0 ? 'good' : 'bad') +
+      statCard('DIFFERENCE', pct(res.ret - res.holdRet), (res.ret - res.holdRet) >= 0 ? 'good' : 'bad') +
       statCard('TRADES', String(res.nTrades)) +
       statCard('WIN RATE', res.rt ? Math.round(res.winRate) + '%' : '—') +
-      statCard('MAX DROP', '-' + res.mdd.toFixed(0) + '%', 'bad');
+      statCard('MAX DROP', res.mdd < 0.5 ? '0%' : '-' + res.mdd.toFixed(0) + '%', res.mdd < 0.5 ? '' : 'bad');
 
-    // AI market outlook + plain-language risk read — share one analysis pass
-    const outlook = analyze(series);
-    renderOutlook(outlook, fmtP, item.sym);
-    renderRiskLens(outlook, res, ccy);
+    // the report card and past accuracy need real prices; sample data gets neither
+    const track = data.live && end - first >= QUARTER ? trackRecord(series, pos, first, fees) : null;
+    renderTrack(track);
+    const outlook = analyze(series.slice(-READ_BARS));
+    renderOutlook(outlook, fmtP, item.sym, data.live ? readRecord(series, outlook.bias) : null);
+    const years = Math.round((series[end].t - series[0].t) / DAY / 365.25);
+    renderRiskLens(outlook, res, { pct: worstFall(series.map((d) => d.a)), span: years > 1 ? years + ' YEARS' : '1 YEAR' }, ccy);
 
     // recent trade log (latest first)
     const recent = res.trades.slice(-6).reverse();

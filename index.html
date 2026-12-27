@@ -27,7 +27,7 @@
   <link rel="preload" href="fonts/press-start-2p-latin.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="fonts/vt323-latin.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="fonts/octro-pixels.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="styles.css?v=208" />
+  <link rel="stylesheet" href="styles.css?v=209" />
 </head>
 
 <body>
@@ -534,21 +534,27 @@
         <button type="button" class="toggle-btn" data-type="income" id="btnIncome">▲ EARN</button>
       </div>
 
+      <!-- entries you make often: one tap logs it again, dated today -->
+      <div class="field again" id="againBox" role="group" aria-labelledby="againLabel" hidden>
+        <span class="field-label" id="againLabel">ADD AGAIN</span>
+        <div class="again-list" id="againList"></div>
+      </div>
+
       <form id="txForm" autocomplete="off">
         <label class="field">
-          <span class="field-label">AMOUNT</span>
+          <span class="field-label">AMOUNT <span class="amount-read" id="amountRead"></span></span>
           <div class="amount-wrap">
             <span class="dollar">Rp</span>
             <input type="number" inputmode="decimal" id="amountInput" min="0.01" step="0.01" placeholder="0.00" required />
           </div>
         </label>
 
-        <label class="field">
-          <span class="field-label">CATEGORY <span class="cat-auto-hint" id="catAutoHint" hidden>✨ AUTO</span></span>
-          <div class="select-wrap">
-            <select id="categoryInput"></select>
-          </div>
-        </label>
+        <!-- the buttons drive the hidden list, which holds the chosen category -->
+        <div class="field" role="group" aria-labelledby="catLabel">
+          <span class="field-label" id="catLabel">CATEGORY <span class="cat-auto-hint" id="catAutoHint" hidden>✨ AUTO</span></span>
+          <div class="cat-pick" id="catPick"></div>
+          <select id="categoryInput" hidden></select>
+        </div>
 
         <!-- live budget ring: shows how much of THIS category's monthly limit is left -->
         <div class="cat-ring" id="catRing" hidden>
@@ -564,7 +570,7 @@
 
         <label class="field">
           <span class="field-label">NAME</span>
-          <input type="text" id="descInput" maxlength="28" placeholder="e.g. GROCERIES" required />
+          <input type="text" id="descInput" maxlength="28" placeholder="OPTIONAL" />
         </label>
 
         <details class="fold" id="entryMore">
@@ -747,6 +753,12 @@
   <!-- memory-card blink when an entry is written -->
   <div class="save-blink" id="saveBlink" aria-hidden="true">💾<span> SAVING…</span></div>
 
+  <!-- a few seconds to take back a delete or a one-tap entry -->
+  <div class="undo-bar" id="undoBar" role="status" hidden>
+    <span id="undoText"></span>
+    <button type="button" id="undoBtn">↩ UNDO</button>
+  </div>
+
   <!-- toast for level-up / coin pickups -->
   <div class="toast" id="toast" aria-live="polite"></div>
 
@@ -790,11 +802,12 @@
             <canvas class="bot-chart" id="botChart" width="600" height="170"></canvas>
             <div class="bot-legend"><span class="bl-bot">▬ BOT</span><span class="bl-hold">▬ BUY &amp; HOLD</span></div>
             <div class="bot-stats" id="botStats"></div>
+            <div class="bot-outlook" id="botTrack" hidden></div>
             <div class="bot-outlook" id="botOutlook"></div>
             <div class="bot-risk" id="botRisk"></div>
             <div class="bot-log" id="botLog"></div>
           </div>
-          <p class="bot-foot">Prices: Yahoo Finance · Not financial advice</p>
+          <p class="bot-foot">Prices: Yahoo Finance · Trades one day after each signal, fees included · Not financial advice</p>
         </div>
       </section>
 
@@ -861,7 +874,7 @@
     </div>
   </div>
 
-  <script src="app.js?v=198"></script>
+  <script src="app.js?v=199"></script>
 </body>
 
 </html>

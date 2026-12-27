@@ -3668,17 +3668,12 @@ body.deep-open { overflow: hidden; }
 .bot-outlook .bo-bias.good { color: #5fe6a8; }
 .bot-outlook .bo-bias.bad { color: #ff6f8c; }
 .bot-outlook .bo-bias.warn { color: #ffd23f; }
-.bot-outlook .bo-conf { display: flex; align-items: center; gap: 7px; margin: 8px 0; }
-.bot-outlook .bo-conf-bar { flex: 1; height: 7px; background: rgba(255,255,255,.1); border-radius: 4px; overflow: hidden; }
-.bot-outlook .bo-conf-bar i { display: block; height: 100%; background: var(--ink); }
-.bot-outlook .bo-conf-n { font-size: 7px; letter-spacing: .3px; opacity: .75; white-space: nowrap; }
 .bot-outlook .bo-factors { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0; }
 .bot-outlook .bo-f { font-size: 8px; padding: 3px 6px; border-radius: 5px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12); }
 .bot-outlook .bo-f.good { color: #5fe6a8; border-color: rgba(95,230,168,.35); }
 .bot-outlook .bo-f.bad { color: #ff6f8c; border-color: rgba(255,111,145,.35); }
 .bot-outlook .bo-f.warn { color: #ffd23f; border-color: rgba(255,210,63,.35); }
 .bot-outlook .bo-read { font-family: 'VT323', monospace; font-size: 14px; line-height: 1.5; letter-spacing: .3px; margin: 8px 0 6px; }
-.bot-outlook .bo-note { font-size: 7px; opacity: .55; letter-spacing: .3px; margin: 0; }
 
 /* RISK LENS — plain-language risk read under the outlook */
 .bot-risk { background: rgba(0,0,0,.28); border: 2px solid rgba(255,111,145,.24); border-radius: 8px; padding: 10px; margin: 4px 0 10px; }
@@ -4102,7 +4097,7 @@ body.print-mode .tabbar { display: none; }
   100% { visibility: hidden; opacity: 0; }
 }
 
-@media print { .boot, .save-blink { display: none; } }
+@media print { .boot, .save-blink, .undo-bar { display: none; } }
 
 /* ============================================================
    ENTRY PANEL — rises from the bottom on a phone, centred on a PC.
@@ -4167,3 +4162,72 @@ body.sheet-open { overflow: hidden; }
 .more-rows { width: 100%; margin-top: 10px; }
 .quick-box .qa-go { min-width: 44px; min-height: 44px; margin: 2px 0; }
 @media (max-width: 360px) { .hud-cell:not(.balance) .stat-value { font-size: 10px; } }
+
+/* category buttons and ADD AGAIN, inside the entry panel */
+.cat-pick { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.cat-pick.by-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.cat-btn, .again-btn {
+  font-family: 'VT323', monospace; font-size: 16px; line-height: 1;
+  color: var(--ink); background: var(--bg-2);
+  border: 2px solid var(--panel-lt); cursor: pointer;
+}
+.cat-btn { display: grid; justify-items: center; align-content: center; gap: 5px; min-height: 58px; padding: 4px 0; }
+.cat-ico { font-family: 'Press Start 2P', monospace; font-size: 18px; line-height: 1; }
+.cat-btn[aria-pressed="true"] { color: var(--bg); background: var(--ink); border-color: var(--ink); }
+.cat-btn:hover, .again-btn:hover, .cat-btn:focus-visible, .again-btn:focus-visible { border-color: var(--ink); }
+.cat-btn:focus-visible, .again-btn:focus-visible, .undo-bar button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.again[hidden] { display: none; }
+.again-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.again-btn { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 4px 10px; text-align: left; }
+.again-text { display: grid; gap: 3px; min-width: 0; color: var(--ink-dim); }
+.again-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+/* the main button stays in reach while the panel scrolls */
+.form-panel .submit-btn {
+  position: sticky; bottom: -8px; z-index: 1;
+  box-shadow: inset 2px 2px 0 rgba(255, 255, 255, .5), inset -3px -3px 0 var(--ink-dim), 0 0 0 10px var(--panel);   /* the band hides what scrolls under it */
+}
+.form-panel { scrollbar-width: thin; scrollbar-color: var(--panel-lt) var(--bg-2); }
+
+/* UNDO: sits where the messages do, and lifts them a step */
+.undo-bar {
+  position: fixed; left: 50%; bottom: 104px; z-index: 940;
+  transform: translateX(-50%);
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  width: max-content; max-width: calc(100% - 24px);
+  padding: 6px 6px 6px 16px;
+  font-size: 10px; line-height: 1.5;
+  background: var(--panel); border: 3px solid var(--shadow); box-shadow: 4px 4px 0 var(--shadow);
+}
+.undo-bar[hidden], body.sheet-open .undo-bar, body.deep-open .undo-bar, body.print-mode .undo-bar { display: none; }
+.undo-bar span { min-width: 0; overflow-wrap: anywhere; }
+.undo-bar button {
+  flex: none; min-height: 44px; padding: 0 14px;
+  font-family: inherit; font-size: 10px;
+  color: var(--bg); background: var(--ink); border: 0; cursor: pointer;
+}
+body.has-undo .toast { bottom: 178px; }
+/* with the entry panel open, messages drop from the top so they never cover its buttons */
+body.sheet-open .toast { top: 12px; bottom: auto; }
+body.sheet-open .toast:not(.show) { transform: translate(-50%, -240px); }
+
+/* tidier records: one heading per day, one letter case, the amount written out */
+.day-head {
+  display: flex; justify-content: space-between; gap: 10px;
+  padding: 10px 2px 8px;
+  font-size: 10px; color: var(--ink-dim);
+}
+.day-head:first-child { padding-top: 2px; }
+.day-head span:first-child { color: var(--ink); }
+.tx-desc, .again-name, .rc-name, .hz-name { text-transform: uppercase; }
+.amount-read { float: right; font-size: 10px; color: var(--ink); }
+
+/* bot report card */
+.bot-outlook[hidden] { display: none; }
+.bt-table { width: 100%; margin: 10px 0 4px; border-collapse: collapse; font-size: 11px; }
+.bt-table th, .bt-table td { padding: 7px 0; font-weight: normal; text-align: right; }
+.bt-table tr + tr { border-top: 1px solid rgba(255, 255, 255, .12); }
+.bt-table th { font-family: 'VT323', monospace; font-size: 16px; opacity: .8; }
+.bt-table th[scope="row"] { text-align: left; }
+.bot-outlook .bo-read, .bot-outlook .bo-check { font-family: 'VT323', monospace; font-size: 16px; line-height: 1.4; }
+.bot-outlook .bo-check { margin: 0; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, .12); }
+.bot-outlook .bo-check b { font-weight: normal; color: #ffd23f; }
