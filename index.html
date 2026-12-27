@@ -27,7 +27,7 @@
   <link rel="preload" href="fonts/press-start-2p-latin.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="fonts/vt323-latin.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="fonts/octro-pixels.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="styles.css?v=209" />
+  <link rel="stylesheet" href="styles.css?v=210" />
 </head>
 
 <body>
@@ -81,25 +81,18 @@
       <header class="hud-top">
         <img class="logo-octo" id="logoOcto" src="logo.png?v=1" alt="" aria-hidden="true" />
         <h1>OCTROVEBOX</h1>
-      </header>
-      <div class="hud-player">
         <div class="player-row">
           <span class="player-tag" id="playerTag">PLAYER 1</span>
           <span class="lives" id="streakDisplay">LV.1</span>
-          <span class="streak" id="monthStreak">🔥 0 MO</span>
         </div>
-        <div class="xp-row">
-          <span class="xp-track"><span class="xp-fill" id="xpFill"></span></span>
-          <span class="xp-next" id="xpNext">0 / 1000 XP</span>
-        </div>
-      </div>
+      </header>
       <div class="hud-money">
         <div class="hud-cell balance">
           <div class="hud-label">
             <span class="stat-label">BALANCE</span>
             <button type="button" class="mini-btn hud-home" id="editStartBtn" title="Set starting balance">START ✎</button>
           </div>
-          <span class="stat-value" id="balanceValue">Rp0</span>
+          <button type="button" class="stat-value" id="balanceValue" title="Tap to change your starting balance">Rp0</button>
         </div>
         <div class="month-bar hud-month" role="group" aria-label="Month shown">
           <button type="button" class="month-nav" data-step="-1" aria-label="Previous month">◀</button>
@@ -117,25 +110,10 @@
       </div>
       <div class="hud-home">
         <div class="editor hidden" id="startEditor">
+          <span class="field-label">STARTING BALANCE</span>
           <span class="dollar2">Rp</span>
-          <input type="number" id="startInput" step="1" placeholder="STARTING BALANCE" />
+          <input type="number" id="startInput" step="1" placeholder="0" aria-label="Starting balance" />
           <button type="button" class="mini-save" id="startSave">OK</button>
-        </div>
-        <!-- net worth folds out inside the status bar — one continuous block -->
-        <button type="button" class="nw-toggle" id="nwToggle" aria-expanded="false" aria-controls="networthPanel">
-          <span class="nw-tg-label">📊 NET WORTH</span>
-          <span class="nw-tg-total" id="nwTotal">Rp0</span>
-          <span class="nw-tg-chevron">▼</span>
-        </button>
-        <div class="networth-panel" id="networthPanel" aria-label="Net worth" hidden>
-          <div class="nw-range" id="nwRange" role="group" aria-label="Chart range">
-            <button type="button" class="nw-range-btn" data-range="7">7D</button>
-            <button type="button" class="nw-range-btn" data-range="30">30D</button>
-            <button type="button" class="nw-range-btn is-on" data-range="0">ALL</button>
-          </div>
-          <canvas class="nw-spark" id="nwSpark" width="600" height="120"></canvas>
-          <p class="nw-foot" id="nwFoot"></p>
-          <div class="nw-breakdown" id="nwBreakdown"></div>
         </div>
       </div>
     </section>
@@ -189,8 +167,8 @@
 
     <!-- ===== QUEST LOG — its own page, opened with SEE ALL ===== -->
     <section class="panel log-panel" data-screen="log">
-      <button type="button" class="page-back" id="logBack">◀ HOME</button>
       <div class="log-head">
+        <button type="button" class="page-back" id="logBack" aria-label="Back to HOME">◀</button>
         <h2 class="panel-title">QUEST LOG</h2>
         <div class="log-filters" id="logFilters">
           <button class="filter-btn active" data-filter="all">ALL</button>
@@ -251,6 +229,34 @@
         </div>
       </div>
       <div class="chart" id="chart"></div>
+    </section>
+
+    <!-- ===== NET WORTH — folds out a graph and its parts ===== -->
+    <section class="panel nw-panel" data-screen="map">
+      <button type="button" class="nw-toggle" id="nwToggle" aria-expanded="false" aria-controls="networthPanel">
+        <span class="nw-tg-label">📊 NET WORTH</span>
+        <span class="nw-tg-total" id="nwTotal">Rp0</span>
+        <span class="nw-tg-chevron">▼</span>
+      </button>
+      <div class="networth-panel" id="networthPanel" aria-label="Net worth" hidden>
+        <div class="nw-range" id="nwRange" role="group" aria-label="Chart range">
+          <button type="button" class="nw-range-btn" data-range="7">7D</button>
+          <button type="button" class="nw-range-btn" data-range="30">30D</button>
+          <button type="button" class="nw-range-btn is-on" data-range="0">ALL</button>
+        </div>
+        <canvas class="nw-spark" id="nwSpark" width="600" height="120"></canvas>
+        <p class="nw-foot" id="nwFoot"></p>
+        <div class="nw-breakdown" id="nwBreakdown"></div>
+      </div>
+    </section>
+
+    <!-- ===== LEVEL — XP and the months kept under budget ===== -->
+    <section class="panel xp-panel" data-screen="quests">
+      <div class="xp-row">
+        <span class="xp-track"><span class="xp-fill" id="xpFill"></span></span>
+        <span class="xp-next" id="xpNext">0 / 1000 XP</span>
+      </div>
+      <p class="streak" id="monthStreak" hidden></p>
     </section>
 
     <!-- ===== SAVINGS QUEST (below world map) ===== -->
@@ -568,13 +574,12 @@
           <span class="cat-ring-text" id="catRingText"></span>
         </div>
 
-        <label class="field">
-          <span class="field-label">NAME</span>
-          <input type="text" id="descInput" maxlength="28" placeholder="OPTIONAL" />
-        </label>
-
         <details class="fold" id="entryMore">
-          <summary><span>DATE &amp; REPEAT</span><span class="fold-now" id="entryWhen"></span></summary>
+          <summary><span>MORE</span><span class="fold-now" id="entryWhen"></span></summary>
+          <label class="field">
+            <span class="field-label">NAME</span>
+            <input type="text" id="descInput" maxlength="28" placeholder="OPTIONAL" />
+          </label>
           <label class="field">
             <span class="field-label">DATE</span>
             <button type="button" class="date-field" id="dateField"><span id="dateLabel">—</span><span
@@ -593,14 +598,8 @@
           </label>
         </details>
         <button type="submit" class="submit-btn" id="submitBtn">⮞ ADD ENTRY</button>
+        <button type="button" class="del-entry" id="entryDelete" hidden>✕ DELETE ENTRY</button>
       </form>
-      <div class="quick-box" id="quickBox">
-        <form class="quick-add" id="quickAddForm" autocomplete="off">
-          <input type="text" id="quickAddInput" maxlength="60" placeholder='QUICK SPEND — e.g. "kopi 25k"' aria-label="Quick entry" />
-          <button type="submit" class="qa-go" id="quickAddGo" title="Add">+</button>
-        </form>
-        <div class="qa-preview" id="qaPreview" hidden></div>
-      </div>
     </section>
   </div>
 
@@ -747,10 +746,7 @@
     </div>
   </div>
 
-  <!-- combo meter popup (rapid-logging multiplier) -->
-  <div class="combo-pop" id="comboPop" aria-hidden="true"></div>
-
-  <!-- memory-card blink when an entry is written -->
+  <!-- memory-card blink when a slot is saved -->
   <div class="save-blink" id="saveBlink" aria-hidden="true">💾<span> SAVING…</span></div>
 
   <!-- a few seconds to take back a delete or a one-tap entry -->
@@ -759,7 +755,7 @@
     <button type="button" id="undoBtn">↩ UNDO</button>
   </div>
 
-  <!-- toast for level-up / coin pickups -->
+  <!-- the message box: one message at a time, see showToast() -->
   <div class="toast" id="toast" aria-live="polite"></div>
 
   <!-- ===== THE DEEP — three descending floors ===== -->
@@ -801,11 +797,16 @@
             </div>
             <canvas class="bot-chart" id="botChart" width="600" height="170"></canvas>
             <div class="bot-legend"><span class="bl-bot">▬ BOT</span><span class="bl-hold">▬ BUY &amp; HOLD</span></div>
-            <div class="bot-stats" id="botStats"></div>
-            <div class="bot-outlook" id="botTrack" hidden></div>
-            <div class="bot-outlook" id="botOutlook"></div>
-            <div class="bot-risk" id="botRisk"></div>
-            <div class="bot-log" id="botLog"></div>
+            <div class="bot-stats two" id="botStats"></div>
+            <p class="bot-verdict" id="botVerdict" hidden></p>
+            <details class="bot-more">
+              <summary>DETAILS</summary>
+              <div class="bot-stats" id="botStatsMore"></div>
+              <div class="bot-outlook" id="botTrack" hidden></div>
+              <div class="bot-outlook" id="botOutlook"></div>
+              <div class="bot-risk" id="botRisk"></div>
+              <div class="bot-log" id="botLog"></div>
+            </details>
           </div>
           <p class="bot-foot">Prices: Yahoo Finance · Trades one day after each signal, fees included · Not financial advice</p>
         </div>
@@ -874,7 +875,7 @@
     </div>
   </div>
 
-  <script src="app.js?v=199"></script>
+  <script src="app.js?v=200"></script>
 </body>
 
 </html>

@@ -11,9 +11,9 @@ A fully client-side personal finance tracker with a retro 8-bit theme. No backen
 ### 💰 Core tracking
 - Log **income** ("EARN") and **expenses** ("SPEND") with emoji categories
 - Live **HUD** showing Balance, Income, and Spent — styled like a game heads-up display
-- **New entry** — the **+** button in the bottom menu opens the entry panel on any tab: amount, category buttons (most used first) and an optional name, with date and repeat folded away; ADD AGAIN repeats an entry you make often in one tap
+- **New entry** — the **+** button in the bottom menu opens the entry panel on any tab: amount, category buttons (most used first) with the name (optional), date and repeat folded under MORE; ADD AGAIN repeats an entry you make often in one tap
 - **By month** — income, spent and the Spending Map show the current month, with a picker for earlier ones; the balance is all-time
-- **Quest Log** — HOME shows the latest 5 entries; **SEE ALL** opens the full history, grouped by day with daily totals, with type, category and month filters; a deleted entry can be taken back with UNDO for a few seconds
+- **Quest Log** — HOME shows the latest 5 entries; **SEE ALL** opens the full history, one line per entry, grouped by day with daily totals; tap a line to edit or delete it; it has type, category and month filters; a deleted entry can be taken back with UNDO for a few seconds
 - **Spending Map** — animated XP-style bars showing where your money goes
 - **Leveling + XP bar** — gain a level for every $1,000 earned, with a live XP bar filling toward the next level and a level-up jingle
 
@@ -21,7 +21,7 @@ A fully client-side personal finance tracker with a retro 8-bit theme. No backen
 A set of auto-tracked challenges (log 5 entries, spend in 3 categories, reach a $5,000 balance, hit a 3-month budget streak, complete a savings quest, and more). Each shows live progress and fires a celebration when you complete it. They live behind a collapsible **📜 DEEDS** toggle on the Quest Board (with a live done/total count) so the board stays tidy. Completing *every* deed unlocks the secret MIDAS skin and the final COSMOS zone.
 
 ### 🎲 Random encounters
-Logging an entry has a small chance to trigger a pixel event (a lucky coin, a shooting star or a mystery crate) with a small coin shower.
+Logging an entry has a small chance to trigger a pixel event (a lucky coin, a shooting star or a mystery crate).
 
 ### ⚔️ Budget Boss
 A monthly spending limit rendered as a boss fight. The HP bar **drains as you spend** each month:
@@ -48,10 +48,10 @@ A "LEVEL COMPLETE" results card for the current month — earned, spent, saved, 
 Filter entries by category and by month, and see a live count + net total of whatever's shown — so you can answer "how much did I spend on Food in April?" at a glance.
 
 ### ✏️ Edit entries & 🗓️ backdate
-Tap ✎ on any entry to edit its name, amount, category, type, or **date**. Every entry has a date field (defaults to today) so you can **backdate** old transactions — the Quest Log, monthly streak, World Map history, and all trends use the entry's real date.
+Tap any entry to edit its name, amount, category, type, or **date**. Every entry has a date field (defaults to today) so you can **backdate** old transactions — the Quest Log, monthly streak, World Map history, and all trends use the entry's real date.
 
 ### ★ Starting balance
-Set your real opening balance (tap **START ✎** on the Balance card) so Balance reflects actual money on hand, not just the sum since you began logging. Balance = starting balance + income − expenses.
+Set your real opening balance (tap **START ✎** next to BALANCE, or the balance itself later on) so Balance reflects actual money on hand, not just the sum since you began logging. Balance = starting balance + income − expenses.
 
 ### 🔥 Streak Tracking
 A `🔥 X MO` counter in the HUD counts consecutive completed months you stayed under your Budget Boss limit.
@@ -95,8 +95,8 @@ A daily bounty on the Quest Board — open it once per day for a coin-shower ani
 ### ⚔️ Weekly bounties
 Three rotating challenges on the Quest Board that **reset every Monday**, computed live from the current week's entries (log 5 entries, log income, spend across 3 categories, open the chest, and more). The set is seeded by the week so it's stable all week and rotates afterward. Clear all three for a celebration and a weekly-clear streak, with a live "resets in N days" countdown.
 
-### 🔥 Combo meter
-Logging several entries in quick succession builds a **combo multiplier** — a pulsing "COMBO ×N" badge with escalating chiptune blips that bursts into an "on fire" state at ×5+, rewarding focused logging sessions. The chain breaks after a short idle gap (session-only, never saved).
+### 🔥 Combos
+Logging several entries in quick succession plays rising chiptune blips, with a message at every fifth. The chain breaks after a short idle gap (session-only, never saved).
 
 ### 🎨 Unlockable skins
 Retro theme palettes that re-skin the whole app — Classic, Handheld, 16-Bit, Arcade, **Fantasy** (a desert kingdom at sunset) and **Undersea** (abyssal navy & bioluminescent teal) unlock as your balance grows, and a secret **Midas** gold skin unlocks only after you complete every Side Quest.

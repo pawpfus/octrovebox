@@ -134,35 +134,7 @@ function parseMoney(raw) {
   return isFinite(n) ? n : NaN;
 }
 
-/* parse a quick-add shorthand ("kopi 25k", "+gaji 8jt salary", "-bensin 150rb")
-   into { type, amount, desc, category }, or null when no amount is found. */
-function parseQuickAdd(input) {
-  const raw = (input || '').trim();
-  if (!raw) return null;
-  let type = null, body = raw;
-  if (/^\+/.test(body)) { type = 'income'; body = body.slice(1).trim(); }
-  else if (/^-/.test(body)) { type = 'expense'; body = body.slice(1).trim(); }
-  const tokens = body.split(/\s+/);
-  let amount = NaN, amtIdx = -1;
-  for (let i = 0; i < tokens.length; i++) {
-    if (/\d/.test(tokens[i])) {
-      const v = parseMoney(tokens[i]);
-      if (isFinite(v) && v > 0) { amount = v; amtIdx = i; break; }
-    }
-  }
-  if (!(amount > 0)) return null;
-  let desc = tokens.filter((_, i) => i !== amtIdx).join(' ').trim();
-  if (!type) {
-    const inHit = guessCategory(desc, 'income');
-    const exHit = guessCategory(desc, 'expense');
-    type = (inHit && !exHit) ? 'income' : 'expense';
-  }
-  const category = guessCategory(desc, type) || 'other';
-  if (!desc) desc = catInfo(type, category).name;
-  return { type, amount, desc: desc.slice(0, 28), category };
-}
-
-// build a transaction object (shared by quick-add, import & receipt scan)
+// build a transaction object
 function makeTx(o) {
   return {
     id: newId(), date: o.date || Date.now(), type: o.type,
@@ -268,7 +240,7 @@ const els = {
   catPick: $('catPick'), amountRead: $('amountRead'), againBox: $('againBox'), againList: $('againList'),
   undoBar: $('undoBar'), undoText: $('undoText'), undoBtn: $('undoBtn'),
   sheet: $('entrySheet'), sheetCard: $('entryCard'), sheetTitle: $('entryTitle'),
-  entryMore: $('entryMore'), entryWhen: $('entryWhen'), repeatField: $('repeatField'), quickBox: $('quickBox'),
+  entryMore: $('entryMore'), entryWhen: $('entryWhen'), repeatField: $('repeatField'), entryDelete: $('entryDelete'),
   catFilter: $('catFilter'), monthFilter: $('monthFilter'), logSummary: $('logSummary'),
   catBars: $('catBars'), catEmpty: $('catEmpty'),
   filters: $('logFilters'), mute: $('muteBtn'), music: $('musicBtn'),
@@ -312,9 +284,8 @@ const els = {
   // monthly recap
   recapBtn: $('recapBtn'), recapOverlay: $('recapOverlay'), recapClose: $('recapClose'),
   recapMonth: $('recapMonth'), recapGrade: $('recapGrade'), recapRows: $('recapRows'),
-  // weekly bounties + combo meter
+  // weekly bounties
   bountyList: $('bountyList'), bountyReset: $('bountyReset'), bountyReward: $('bountyReward'),
-  comboPop: $('comboPop'),
   // PIN lock
   lockOverlay: $('lockOverlay'), lockSub: $('lockSub'), lockDots: $('lockDots'), lockPad: $('lockPad'),
   lockForgot: $('lockForgot'), lockCancel: $('lockCancel'),
@@ -830,6 +801,9 @@ function renderStats(prevLevel) {
   els.balanceCard.classList.toggle('negative', balance < 0);
 
 
+  // once a starting balance is set, tapping the balance changes it
+  els.editStartBtn.hidden = !!state.openingBalance || state.transactions.length >= 8;
+
   const level = levelFor(totalXp());
   els.streak.textContent = 'LV.' + level;
 
@@ -844,7 +818,7 @@ function renderStats(prevLevel) {
 
   if (prevLevel !== undefined && level > prevLevel) {
     sfx.levelup();
-    showToast('🍄 LEVEL UP! LV.' + level);
+    showToast('🍄 LEVEL UP! LV.' + level, true);
     levelUpPop();
   }
 }
@@ -886,14 +860,14 @@ function renderList() {
     : '';
 
   // under one heading per day, with what that day added up to
-  const dayNet = {};
-  items.forEach((t) => { const d = tsToYmd(txDate(t)); dayNet[d] = (dayNet[d] || 0) + (t.type === 'income' ? t.amount : -t.amount); });
+  const days = {};
+  items.forEach((t) => { const d = days[tsToYmd(txDate(t))] ||= { n: 0, net: 0 }; d.n += 1; d.net += t.type === 'income' ? t.amount : -t.amount; });
   let day = '';
   els.list.replaceChildren(...items.slice(0, logRows).flatMap((t) => {
     const d = tsToYmd(txDate(t));
     if (d === day) return [txRow(t, true)];
     day = d;
-    return [dayHead(t, dayNet[d]), txRow(t, true)];
+    return [dayHead(t, days[d]), txRow(t, true)];
   }));
   els.logMore.hidden = items.length <= logRows;
   els.logMore.textContent = 'SHOW MORE (' + (items.length - logRows) + ')';
@@ -903,10 +877,11 @@ function dayName(ts) {
   const d = tsToYmd(ts), y = new Date(); y.setDate(y.getDate() - 1);
   return d === todayStr() ? 'TODAY' : d === tsToYmd(y.getTime()) ? 'YESTERDAY' : fmtDateLabel(ts);
 }
-function dayHead(t, net) {
+function dayHead(t, { n, net }) {
   const li = document.createElement('li');
   li.className = 'day-head';
-  li.innerHTML = `<span>${dayName(txDate(t))}</span><span>${net > 0 ? '+' : ''}${fmt(net)}</span>`;
+  // a single entry already shows its own amount
+  li.innerHTML = `<span>${dayName(txDate(t))}</span>` + (n > 1 ? `<span>${net > 0 ? '+' : ''}${fmt(net)}</span>` : '');
   return li;
 }
 
@@ -922,18 +897,13 @@ function txRow(t, underDay) {
   const ownerBadge = guildOn()
     ? `<span class="tx-owner" style="color:${GUILD_COLORS[o]};border-color:${GUILD_COLORS[o]}">${escapeHtml(playerName(o))}</span>`
     : '';
-  li.innerHTML = `
-    <span class="tx-icon" style="background:${CAT_COLORS[t.category] || '#2e2e63'}22;border-color:${CAT_COLORS[t.category] || '#050510'}">${c.icon}</span>
-    <span class="tx-body">
+  // the whole row opens the entry; DELETE is in there too
+  li.innerHTML = `<button type="button" class="tx-open" data-id="${t.id}">
+      <span class="tx-icon" aria-hidden="true">${c.icon}</span>
       <span class="tx-desc">${escapeHtml(t.desc)}</span>
       <span class="tx-meta">${c.name}${underDay === true ? '' : ' · ' + date}${ownerBadge}</span>
-    </span>
-    <span class="tx-amount ${t.type}">${t.type === 'income' ? '+' : '-'}${fmt(t.amount).replace('-','')}</span>
-    <span class="tx-actions">
-      <button class="tx-edit" title="Edit" data-id="${t.id}">✎</button>
-      <button class="tx-del" title="Delete" data-id="${t.id}">✕</button>
-    </span>
-  `;
+      <span class="tx-amount ${t.type}">${t.type === 'income' ? '+' : '-'}${fmt(t.amount).replace('-','')}</span>
+    </button>`;
   return li;
 }
 
@@ -978,9 +948,9 @@ function renderCats() {
     const row = document.createElement('div');
     row.className = 'cat-row';
     row.innerHTML = `
-      <span class="cat-name"><span class="cat-slot" style="border-color:${color}">${c.icon}</span><span class="cat-label">${c.name}${i === 0 ? ' <span class="cat-crown">👑</span>' : ''}</span></span>
+      <span class="cat-name"><span class="cat-slot">${c.icon}</span><span class="cat-label">${c.name}${i === 0 ? ' <span class="cat-crown">👑</span>' : ''}</span></span>
       <span class="cat-track"><span class="cat-fill" style="background-color:${color}"></span></span>
-      <span class="cat-amt" style="color:${color}">${fmt(amt)}<span class="cat-share">${share}%</span></span>
+      <span class="cat-amt">${fmt(amt)}<span class="cat-share">${share}%</span></span>
     `;
     els.catBars.appendChild(row);
     requestAnimationFrame(() => { row.querySelector('.cat-fill').style.width = barW(pct); });
@@ -1035,7 +1005,7 @@ function renderBudget() {
   // one-shot roar when first crossing over budget
   if (over && !state.budgetBreached) {
     state.budgetBreached = true; save();
-    sfx.roar(); showToast('💀 OVER BUDGET!');
+    sfx.roar(); showToast('💀 OVER BUDGET!', true);
   } else if (!over && state.budgetBreached) {
     state.budgetBreached = false; save();
   }
@@ -1480,7 +1450,7 @@ function renderGoal() {
     els.goalText.className = 'bar-text win';
     if (!state.goalCelebrated) {
       state.goalCelebrated = true; save();
-      sfx.victory(); showToast('🏆 QUEST COMPLETE: ' + state.goal.name + '!');
+      sfx.victory(); coinRain(24); showToast('🏆 QUEST COMPLETE: ' + state.goal.name + '!', true);
       if (appReady) gainXp(75);
     }
   } else {
@@ -1612,9 +1582,9 @@ function streakMonths() {
   return streak;
 }
 function renderStreak() {
-  if (!state.budget) { els.monthStreak.textContent = '🔥 — '; return; }
   const s = streakMonths();
-  els.monthStreak.textContent = '🔥 ' + s + ' MO';
+  els.monthStreak.hidden = !s;
+  els.monthStreak.textContent = '🔥 ' + s + (s === 1 ? ' MONTH' : ' MONTHS') + ' UNDER BUDGET';
 }
 
 /* ---------------- WORLD MAP CHART (last 6 months) ---------------- */
@@ -2015,7 +1985,7 @@ function renderJars() {
       if (!(amt > 0)) { sfx.error(); return; }
       const wasDone = (Number(j.saved) || 0) >= (Number(j.target) || 0);
       j.saved = (Number(j.saved) || 0) + amt; save();
-      if (!wasDone && j.saved >= (Number(j.target) || 0)) { sfx.victory(); showToast('✨ SINKING FUND FULL: ' + j.name + ' ★'); }
+      if (!wasDone && j.saved >= (Number(j.target) || 0)) { sfx.victory(); showToast('✨ SINKING FUND FULL: ' + j.name + ' ★', true); }
       else { sfx.coin(); showToast('🪙 +' + fmt(amt) + ' → ' + j.name); }
       renderJars();
     } else if (e.target.closest('.jar-wd')) {
@@ -2024,50 +1994,6 @@ function renderJars() {
       showToast('↩ -' + fmt(amt) + ' from ' + j.name);
     }
   });
-})();
-
-/* ============================================================
-   ⚡ QUICK ADD — parse shorthand and log in one tap, with a live
-   preview of how it'll be understood.
-============================================================ */
-(function quickAdd() {
-  const form = document.getElementById('quickAddForm');
-  const input = document.getElementById('quickAddInput');
-  const preview = document.getElementById('qaPreview');
-  if (!form || !input) return;
-  const arrow = (t) => t === 'income' ? '▲' : '▼';
-  // quick entry follows the active SPEND/EARN tab: forces that type, re-guesses
-  // its category, ignoring any +/- prefix or income-word auto-detection.
-  function resolve() {
-    const p = parseQuickAdd(input.value);
-    if (!p) return null;
-    const type = currentType;
-    return { type, amount: p.amount, desc: p.desc, category: guessCategory(p.desc, type) || 'other' };
-  }
-  input.addEventListener('input', () => {
-    const p = resolve();
-    if (!p || !input.value.trim()) { preview.hidden = true; return; }
-    const ci = catInfo(p.type, p.category);
-    preview.hidden = false;
-    preview.innerHTML = `${arrow(p.type)} <b>${fmt(p.amount)}</b> · ${ci.icon} ${escapeHtml(ci.name)} — ${escapeHtml(p.desc)}`;
-  });
-  form.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const p = resolve();
-    if (!p) { sfx.error(); shake(form); return; }
-    const tx = makeTx(p);
-    state.transactions.push(tx);
-    learnCategory(p.desc, p.type, p.category);
-    save(); saveBlink();
-    closeEntry();
-    p.type === 'income' ? sfx.coin() : sfx.spend();
-    renderAll();
-    if (p.type === 'income') flyCoinsTo(els.balanceCard); else hitBoss(p.amount);
-    showToast(`${arrow(p.type)} ${fmt(p.amount)} · ${p.desc}`);
-    warnTwice(tx, 0);
-    input.value = ''; preview.hidden = true;
-  });
-  syncQuickAddType();   // set the initial QUICK SPEND / ▼ label
 })();
 
 /* ============================================================
@@ -2479,6 +2405,7 @@ const CHALLENGES = [
 
 function renderQuests() {
   els.questList.innerHTML = '';
+  const won = [];
   CHALLENGES.forEach((c) => {
     const { cur, goal } = c.check();
     const done = cur >= goal;
@@ -2499,9 +2426,14 @@ function renderQuests() {
     if (done && !state.questsDone.includes(c.id)) {
       state.questsDone.push(c.id);
       save();
-      if (appReady) { sfx.victory(); showToast('🗺️ QUEST COMPLETE: ' + c.name + '!'); gainXp(40); }
+      if (appReady) won.push(c.name);
     }
   });
+  if (won.length) {          // several at once share one message
+    sfx.victory();
+    showToast(won.length > 1 ? '🗺️ ' + won.length + ' QUESTS COMPLETE!' : '🗺️ QUEST COMPLETE: ' + won[0] + '!', true);
+    gainXp(40 * won.length);
+  }
 
   // guild banner progress
   const doneCount = CHALLENGES.filter((c) => { const { cur, goal } = c.check(); return cur >= goal; }).length;
@@ -2611,7 +2543,7 @@ function openChest() {
   state.lastChest = todayStr();
   save();
   sfx.victory();
-  coinRain(28);
+  coinRain(12);
   showToast('🎁 ' + CHEST_REWARDS[Math.floor(Math.random() * CHEST_REWARDS.length)]);
   renderChest();
   gainXp(25);   // +25 XP for showing up daily
@@ -2658,7 +2590,7 @@ function renderThemes() {
     if (unlocked && !state.themesSeen.includes(t.id)) {
       state.themesSeen.push(t.id);
       save();
-      if (appReady) { coinRain(32); sfx.victory(); showToast('🎨 NEW SKIN UNLOCKED: ' + t.name + '!'); }
+      if (appReady) { coinRain(32); sfx.victory(); showToast('🎨 NEW SKIN UNLOCKED: ' + t.name + '!', true); }
     }
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -2763,6 +2695,7 @@ function renderBounties() {
   const picks = weekBounties();
   els.bountyList.innerHTML = '';
   let doneCount = 0;
+  const won = [];
   picks.forEach((b) => {
     const { cur, goal } = b.prog();
     const done = cur >= goal;
@@ -2771,7 +2704,7 @@ function renderBounties() {
       doneCount++;
       if (!state.bounties.done.includes(b.id)) {
         state.bounties.done.push(b.id); save();
-        if (appReady) { sfx.victory(); coinRain(10); showToast('⚔ BOUNTY DONE: ' + b.name + '!'); gainXp(20); }
+        if (appReady) won.push(b.name);
       }
     }
     const row = document.createElement('div');
@@ -2796,17 +2729,22 @@ function renderBounties() {
     if (state.bountyClaimed !== state.bounties.week) {
       state.bountyClaimed = state.bounties.week;
       state.bountyStreak = (state.bountyStreak || 0) + 1; save();
-      if (appReady) { coinRain(40); sfx.victory(); showToast('🏆 ALL BOUNTIES DONE! WEEK ' + state.bountyStreak); gainXp(100); }
+      if (appReady) { coinRain(24); sfx.victory(); showToast('🏆 ALL BOUNTIES DONE! WEEK ' + state.bountyStreak, true); gainXp(100 + 20 * won.length); won.length = 0; }
     }
   } else {
     els.bountyReward.textContent = doneCount + ' / ' + picks.length + ' CLEARED';
     els.bountyReward.classList.remove('claimed');
   }
+  if (won.length) {
+    sfx.victory();
+    showToast('⚔ BOUNTY DONE: ' + won.join(', ') + '!', true);
+    gainXp(20 * won.length);
+  }
 }
 
 /* ============================================================
-   COMBO METER — logging entries in quick succession builds a
-   multiplier with escalating blips. Session-only (not saved).
+   COMBO — logging entries in quick succession: rising blips, and a
+   message at every fifth. Session-only (not saved).
 ============================================================ */
 const combo = { count: 0, timer: null };
 const COMBO_WINDOW = 9000; // ms before the chain breaks
@@ -2816,24 +2754,11 @@ function bumpCombo() {
   combo.timer = setTimeout(endCombo, COMBO_WINDOW);
   const c = combo.count;
   if (c >= 2) {
-    showCombo(c);
     if (state.soundOn) { try { beep([300 + Math.min(c, 14) * 70], 0.05, 'square', 0.045); } catch (e) {} }
-    vibe(8);
-    if (c === 5 || (c >= 10 && c % 5 === 0)) { sfx.victory(); coinRain(c >= 10 ? 12 : 6); }
+    if (c % 5 === 0) showToast('🔥 COMBO ×' + c, true);
   }
 }
-function endCombo() { combo.count = 0; if (els.comboPop) els.comboPop.classList.remove('show'); }
-function showCombo(c) {
-  if (!els.comboPop) return;
-  els.comboPop.innerHTML = 'COMBO<b>×' + c + '</b>';
-  els.comboPop.classList.toggle('fire', c >= 5);
-  els.comboPop.classList.add('show');
-  els.comboPop.animate(
-    [{ transform: 'scale(1.3)' }, { transform: 'scale(1)' }],
-    { duration: 280, easing: 'cubic-bezier(.18,.89,.32,1.28)' }
-  );
-}
-
+function endCombo() { combo.count = 0; }
 /* ============================================================
    BUDGET-DRIVEN WEATHER — the sky reacts to your Budget Boss:
    clear when healthy, clouding over as you near the limit, rain
@@ -2917,14 +2842,15 @@ function activateCheat() {
 
 /* ---------------- RANDOM ENCOUNTERS ---------------- */
 const ENCOUNTERS = [
-  { msg: '🪙 LUCKY COIN!', coins: 14 },
-  { msg: '✨ SHOOTING STAR!', coins: 10 },
-  { msg: '📦 MYSTERY CRATE!', coins: 8 },
+  '🪙 LUCKY COIN!',
+  '✨ SHOOTING STAR!',
+  '📦 MYSTERY CRATE!',
 ];
 function maybeEncounter() {
-  if (Math.random() > 0.15) return; // ~15% chance per entry
-  const e = ENCOUNTERS[Math.floor(Math.random() * ENCOUNTERS.length)];
-  setTimeout(() => { showToast(e.msg); if (e.coins) coinRain(e.coins); }, 750);
+  if (Math.random() > 0.05) return; // now and then, and only into a quiet moment
+  setTimeout(() => {
+    if (!msgs.now && !undo && els.sheet.hidden) showToast(ENCOUNTERS[Math.floor(Math.random() * ENCOUNTERS.length)]);
+  }, 3500);
 }
 
 /* ============================================================
@@ -3054,7 +2980,7 @@ function maybeBackupReminder() {
 ============================================================ */
 const OB_STEPS = [
   { art: '<img class="ob-logo" src="logo.png?v=1" alt="Octrovebox" />', title: 'WELCOME TO OCTROVEBOX', body: 'Track your money like a retro RPG. Everything stays on your device.' },
-  { art: '★',  title: 'SET YOUR BALANCE',     body: 'Tap START ✎ and enter how much money you have now.' },
+  { art: '★',  title: 'SET YOUR BALANCE',     body: 'Tap START ✎ next to BALANCE and enter how much money you have now.' },
   { art: '+',  title: 'LOG AN ENTRY',         body: 'Tap + at the bottom and record what you SPEND or EARN. Use REPEAT for salary, rent or subscriptions.' },
   { art: '⚔️', title: 'BEAT THE BOSS',        body: 'Set a monthly budget and stay under it. New skins unlock as your savings grow.' },
 ];
@@ -3170,7 +3096,7 @@ function renderQuestBoard() {
     state.questBoardDone = true; save();
     board.hidden = true;
     if (sfx.victory) sfx.victory();
-    showToast('🏆 ALL FIRST QUESTS COMPLETE!');
+    showToast('🏆 ALL FIRST QUESTS COMPLETE!', true);
     return;
   }
   document.getElementById('questBoardList').innerHTML = results.map((r) => `
@@ -3258,23 +3184,29 @@ let undo = null;                 // { txs, run, gone, timer }
 function offerUndo(text, run, gone) {
   dropUndo();
   // txs: a loaded slot, backup or new game replaces the list, and then there is nothing to undo
-  undo = { txs: state.transactions, run, gone, timer: setTimeout(dropUndo, UNDO_MS) };
+  undo = { txs: state.transactions, run, gone };
   els.undoText.textContent = text;
   els.undoBar.hidden = false;
-  document.body.classList.add('has-undo');
+  hushToast();
+  holdUndo();
+}
+// the seconds start once nothing covers the bar
+function holdUndo() {
+  if (!undo) return;
+  clearTimeout(undo.timer);
+  if (!msgs.now) undo.timer = setTimeout(dropUndo, UNDO_MS);
 }
 function dropUndo() {
   if (undo) clearTimeout(undo.timer);
   undo = null;
   els.undoBar.hidden = true;
-  document.body.classList.remove('has-undo');
 }
 function takeUndo() {
   const u = undo;
   dropUndo();
   if (!u || u.txs !== state.transactions) return;
   u.run();
-  save(); saveBlink(); sfx.click();
+  save(); sfx.click();
   renderAll();
 }
 
@@ -3286,7 +3218,6 @@ function setType(type) {
   els.btnExpense.classList.toggle('active', type === 'expense');
   els.btnIncome.classList.toggle('active', type === 'income');
   els.submit.textContent = type === 'income' ? '⮞ COLLECT GOLD' : '⮞ ADD ENTRY';
-  syncQuickAddType();
   fillCategories();
   catTouched = false;       // fresh type → let auto-categorization take over again
   applyAutoCat();
@@ -3294,14 +3225,6 @@ function setType(type) {
   renderAgain();
   sfx.click();
 }
-// the quick-entry bar reflects the active tab: QUICK SPEND vs FAST EARN
-function syncQuickAddType() {
-  const input = document.getElementById('quickAddInput');
-  if (!input) return;
-  input.placeholder = currentType === 'income' ? 'FAST EARN — e.g. "gaji 8jt"' : 'QUICK SPEND — e.g. "kopi 25k"';
-  input.dispatchEvent(new Event('input'));   // re-evaluate the live preview for the new type
-}
-
 // auto-pick a category from the current description, unless the user picked one
 // themselves or we're editing an existing entry. Shows a small ✨ AUTO hint.
 function applyAutoCat() {
@@ -3361,11 +3284,12 @@ function showAmount() {
   const v = parseFloat(els.amount.value);
   els.amountRead.textContent = v >= 1000 ? fmt(v) : '';
 }
-// the folded DATE & REPEAT line still says what is set inside
+// the folded MORE line still says what is set inside
 function showWhen() {
   const rep = editingId == null ? els.repeatInput.value : 'off';
   showAmount();
-  els.entryWhen.textContent = (tsToYmd(pickerDate) === todayStr() ? 'TODAY' : fmtDateLabel(pickerDate)) + (rep === 'off' ? '' : ' · ' + rep.toUpperCase());
+  const name = els.desc.value.trim();
+  els.entryWhen.textContent = (name ? name + ' · ' : '') + (tsToYmd(pickerDate) === todayStr() ? 'TODAY' : fmtDateLabel(pickerDate)) + (rep === 'off' ? '' : ' · ' + rep.toUpperCase());
 }
 function setDateToday() { setPickerDate(Date.now()); }
 function renderCal() {
@@ -3407,9 +3331,10 @@ function fitSheet() {              // keep the panel above the phone keyboard
 function openEntry() {
   const editing = editingId != null;
   sheetFrom = document.activeElement;
-  els.toast.classList.remove('show');
+  hushToast();
   els.sheetTitle.textContent = editing ? 'EDIT ENTRY' : 'NEW ENTRY';
-  els.repeatField.hidden = els.quickBox.hidden = editing;
+  els.repeatField.hidden = editing;
+  els.entryDelete.hidden = !editing;
   els.entryMore.open = editing;
   if (!editing && !catTouched) { fillCategories(); applyAutoCat(); }
   if (!editing && tsToYmd(pickerDate) === todayStr()) setDateToday();     // the time decides the order in LATEST
@@ -3456,7 +3381,7 @@ const LOG_XP = 10;               // for logging an entry — leveling rewards *p
 // everything that follows a new entry, however it was logged
 function afterLog(tx, prevLevel) {
   addXp(LOG_XP);
-  save(); saveBlink();
+  save();
   closeEntry();
   tx.type === 'income' ? sfx.coin() : sfx.spend();
   renderAll(prevLevel);
@@ -3480,7 +3405,7 @@ function addTx(e) {
     if (tx) { tx.type = currentType; tx.desc = desc; tx.amount = amount; tx.category = els.category.value; tx.date = pickerDate; }
     learnCategory(named, currentType, els.category.value);
     editingId = null;
-    save(); saveBlink(); sfx.click();
+    save(); sfx.click();
     renderAll();
     els.form.reset(); setDateToday();
     catTouched = false; if (els.catAutoHint) els.catAutoHint.hidden = true;
@@ -3533,6 +3458,7 @@ function deleteTx(id) {
 /* ---- starting balance editor ---- */
 function toggleStartEditor() {
   const open = els.startEditor.classList.toggle('hidden') === false;
+  statsExpanded = open; repaintStats();        // and show the exact figure meanwhile
   if (open) { els.startInput.value = state.openingBalance || ''; els.startInput.focus(); }
   sfx.click();
 }
@@ -3542,6 +3468,7 @@ function saveStart() {
   state.openingBalance = v;
   save(); sfx.coin();
   els.startEditor.classList.add('hidden');
+  statsExpanded = false;
   showToast('★ STARTING BALANCE SET: ' + fmt(v));
   renderAll();
 }
@@ -4075,13 +4002,31 @@ function resetAll() {
    UI FX
 ============================================================ */
 let toastTimer;
-function showToast(msg) {
-  els.toast.textContent = msg;
-  els.toast.classList.add('show');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => els.toast.classList.remove('show'), 2600);
+/* ONE MESSAGE AT A TIME. Milestones (big) wait their turn; of the small ones only
+   the latest is shown, after any milestone. UNDO shares the same spot and steps
+   aside until the message is gone. */
+const msgs = { now: null, big: [], small: null };
+function showToast(msg, big) {
+  if (big) { if (!msgs.big.includes(msg)) msgs.big.push(msg); } else msgs.small = msg;
+  if (!msgs.now || !msgs.now.big) nextToast();
 }
-// memory-card blink when an entry is written to the save file
+function nextToast() {
+  clearTimeout(toastTimer);
+  const big = msgs.big.length > 0;
+  const text = big ? msgs.big.shift() : msgs.small;
+  if (!big) msgs.small = null;
+  msgs.now = text ? { big } : null;
+  if (text) { els.toast.textContent = text; toastTimer = setTimeout(nextToast, big ? 3000 : 2600); }
+  els.toast.classList.toggle('show', !!text);
+  document.body.classList.toggle('has-toast', !!text);
+  if (!text) holdUndo();
+}
+// a small message has said enough: the panel opens, or UNDO takes its place
+function hushToast() {
+  msgs.small = null;
+  if (msgs.now && !msgs.now.big) nextToast();
+}
+// memory-card blink when a slot is saved
 function saveBlink() {
   const el = document.getElementById('saveBlink');
   if (!el) return;
@@ -4316,7 +4261,7 @@ els.form.addEventListener('submit', addTx);
 els.btnExpense.addEventListener('click', () => setType('expense'));
 els.btnIncome.addEventListener('click', () => setType('income'));
 // smart auto-categorization: guess from the description as you type
-els.desc.addEventListener('input', applyAutoCat);
+els.desc.addEventListener('input', () => { applyAutoCat(); showWhen(); });
 els.category.addEventListener('change', () => { catTouched = true; if (els.catAutoHint) els.catAutoHint.hidden = true; renderCatRing(); });
 els.reset.addEventListener('click', resetAll);
 els.exportBtn.addEventListener('click', exportPDF);
@@ -4529,10 +4474,13 @@ els.editStartBtn.addEventListener('click', toggleStartEditor);
 els.startSave.addEventListener('click', saveStart);
 els.startInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveStart(); });
 
-// tap any stat figure to flip between abbreviated (Rp1,25B) and exact display
+// tap a figure to flip between abbreviated (Rp1,25B) and exact display;
+// on HOME the balance also opens the starting balance
 [els.balance, els.income, els.expense].forEach((el) => {
-  if (!el) return;
-  el.addEventListener('click', () => { statsExpanded = !statsExpanded; repaintStats(); if (sfx.click) sfx.click(); });
+  el.addEventListener('click', () => {
+    if (el === els.balance && document.querySelector('.screen').dataset.tab === 'home') { toggleStartEditor(); return; }
+    statsExpanded = !statsExpanded; repaintStats(); sfx.click();
+  });
 });
 
 // dismiss the first-run quest board for good
@@ -4543,7 +4491,7 @@ if (questBoardDismiss) questBoardDismiss.addEventListener('click', () => {
   if (sfx.click) sfx.click();
 });
 
-// net worth dropdown — folds out from the Balance card
+// net worth — folds out on MAP
 (() => {
   const toggle = document.getElementById('nwToggle');
   const panel = document.getElementById('networthPanel');
@@ -4601,11 +4549,10 @@ els.mbossList.addEventListener('click', (e) => {
 });
 
 [els.list, els.recent].forEach((list) => list.addEventListener('click', (e) => {
-  const ed = e.target.closest('.tx-edit');
-  if (ed) { startEdit(ed.dataset.id); return; }
-  const del = e.target.closest('.tx-del');
-  if (del) deleteTx(del.dataset.id);
+  const row = e.target.closest('.tx-open');
+  if (row) startEdit(row.dataset.id);
 }));
+els.entryDelete.addEventListener('click', () => { const id = editingId; closeEntry(); deleteTx(id); });
 els.seeAll.addEventListener('click', () => { sfx.click(); logRows = LOG_STEP; renderList(); window.goToTab('log'); });
 $('logBack').addEventListener('click', () => { sfx.click(); window.goToTab('home'); });
 els.logMore.addEventListener('click', () => { sfx.click(); logRows += LOG_STEP; renderList(); });
@@ -4644,8 +4591,7 @@ document.addEventListener('click', (e) => {
   let row = null, startX = 0, startY = 0, dx = 0, decided = false, horiz = false;
   list.addEventListener('touchstart', (e) => {
     const li = e.target.closest('.tx-item');
-    // ignore taps that start on the edit/delete buttons
-    if (!li || e.target.closest('.tx-actions')) { row = null; return; }
+    if (!li) { row = null; return; }
     row = li; startX = e.touches[0].clientX; startY = e.touches[0].clientY;
     dx = 0; decided = false; horiz = false;
     row.style.transition = 'none';
@@ -4668,7 +4614,7 @@ document.addEventListener('click', (e) => {
   function endSwipe() {
     if (!row) return;
     const r = row, moved = dx;
-    const id = r.querySelector('.tx-del') && r.querySelector('.tx-del').dataset.id;
+    const id = r.querySelector('.tx-open').dataset.id;
     r.style.transition = 'transform .18s ease';
     r.classList.remove('swipe-del', 'swipe-edit');
     if (moved <= -THRESH && id) {
@@ -5582,6 +5528,8 @@ if (state.musicOn) {
   const elSignal = document.getElementById('botSignal');
   const elChart = document.getElementById('botChart');
   const elStats = document.getElementById('botStats');
+  const elStatsMore = document.getElementById('botStatsMore');
+  const elVerdict = document.getElementById('botVerdict');
   const elTrack = document.getElementById('botTrack');
   const elOutlook = document.getElementById('botOutlook');
   const elRisk = document.getElementById('botRisk');
@@ -5886,19 +5834,21 @@ if (state.musicOn) {
 
   /* ---- BOT REPORT CARD: the whole history, not just the range on the chart ---- */
   function renderTrack(tr) {
-    elTrack.hidden = !tr;
+    elTrack.hidden = elVerdict.hidden = !tr;
     if (!tr) return;
     const ahead = tr.ret > tr.holdRet, calmer = tr.holdMdd - tr.mdd;
     const yrs = tr.years.toFixed(1).replace('.0', '');
-    const verdict = (ahead ? 'The bot came out ahead of holding.' : 'Simply holding did better.') +
-      (calmer >= 3 ? ' The bot fell less on the way.' : calmer <= -3 ? ' The bot also fell harder on the way.' : '');
+    const cmp = `${pct(tr.ret)} against ${pct(tr.holdRet)}`;
+    elVerdict.textContent = `Over ${yrs} years ` +
+      (ahead ? `the bot came out ahead of holding (${cmp})` : `simply holding did better than the bot (${pct(tr.holdRet)} against ${pct(tr.ret)})`) +
+      (calmer >= 3 ? (ahead ? ' and fell less on the way.' : ', but the bot fell less on the way.') : calmer <= -3 ? (ahead ? ', but fell harder on the way.' : ', and the bot fell harder too.') : '.');
     elTrack.innerHTML =
       `<div class="bo-head"><span class="bo-title">🤖 BOT REPORT CARD</span>` +
       `<span class="bo-bias ${ahead ? 'good' : 'warn'}">${yrs} YEARS</span></div>` +
       `<table class="bt-table"><tr><td></td><th scope="col">BOT</th><th scope="col">HOLD</th></tr>` +
       `<tr><th scope="row">Result</th><td>${pct(tr.ret)}</td><td>${pct(tr.holdRet)}</td></tr>` +
       `<tr><th scope="row">Worst fall</th><td>-${tr.mdd.toFixed(0)}%</td><td>-${tr.holdMdd.toFixed(0)}%</td></tr></table>` +
-      `<p class="bo-read">${verdict}` + (tr.quarters >= 4 ? ` Quarter by quarter, it beat holding ${tr.better} times out of ${tr.quarters}.` : '') + `</p>`;
+      (tr.quarters >= 4 ? `<p class="bo-read">Quarter by quarter, it beat holding ${tr.better} times out of ${tr.quarters}.</p>` : '');
   }
 
   /* ---- RISK LENS: translates the raw volatility / drawdown numbers into a
@@ -6160,8 +6110,8 @@ if (state.musicOn) {
     // stat grid
     elStats.innerHTML =
       statCard('BOT RETURN', pct(res.ret), res.ret >= 0 ? 'good' : 'bad') +
-      statCard('BUY &amp; HOLD', pct(res.holdRet), res.holdRet >= 0 ? 'good' : 'bad') +
-      statCard('DIFFERENCE', pct(res.ret - res.holdRet), (res.ret - res.holdRet) >= 0 ? 'good' : 'bad') +
+      statCard('BUY &amp; HOLD', pct(res.holdRet), res.holdRet >= 0 ? 'good' : 'bad');
+    elStatsMore.innerHTML =
       statCard('TRADES', String(res.nTrades)) +
       statCard('WIN RATE', res.rt ? Math.round(res.winRate) + '%' : '—') +
       statCard('MAX DROP', res.mdd < 0.5 ? '0%' : '-' + res.mdd.toFixed(0) + '%', res.mdd < 0.5 ? '' : 'bad');
@@ -6522,7 +6472,7 @@ function payoffPlan(debts, budget, strategy) {
     if (fill) fill.style.width = barW(total > 0 ? (remain / total) * 100 : 0);
     if (txt) txt.textContent = fmt(remain) + ' / ' + fmt(total);
     card.classList.add('hit');
-    if (remain <= 0) { sfx.victory(); showToast('☠️ ' + d.name + ' DEFEATED ★'); }
+    if (remain <= 0) { sfx.victory(); showToast('☠️ ' + d.name + ' DEFEATED ★', true); }
     else { sfx.spend(); showToast('🗡 HIT ' + d.name + ' FOR ' + fmt(amt)); }
     setTimeout(() => { renderDungeon(); renderAilments(); }, 360);
   });
