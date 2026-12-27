@@ -27,7 +27,7 @@
   <link rel="preload" href="fonts/press-start-2p-latin.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="fonts/vt323-latin.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="fonts/octro-pixels.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="styles.css?v=204" />
+  <link rel="stylesheet" href="styles.css?v=205" />
 </head>
 
 <body>
@@ -103,6 +103,11 @@
           </div>
           <span class="stat-value" id="balanceValue">Rp0</span>
         </div>
+        <div class="month-bar hud-month" role="group" aria-label="Month shown">
+          <button type="button" class="month-nav" data-step="-1" aria-label="Previous month">◀</button>
+          <button type="button" class="month-now" data-step="0"><b></b><small></small></button>
+          <button type="button" class="month-nav" data-step="1" aria-label="Next month">▶</button>
+        </div>
         <div class="hud-cell income">
           <div class="hud-label"><span class="stat-label">▲ INCOME</span></div>
           <span class="stat-value" id="incomeValue">Rp0</span>
@@ -160,118 +165,65 @@
       <div class="qboard-list" id="questBoardList"></div>
     </section>
 
-    <!-- ===== NEW ENTRY + QUEST LOG (moved up) ===== -->
-    <div class="grid" data-screen="home">
-      <!-- ===== LEFT: ADD QUEST (transaction) ===== -->
-      <section class="panel form-panel">
-        <h2 class="panel-title">+ NEW ENTRY</h2>
+    <!-- ===== LATEST — the last five entries ===== -->
+    <section class="panel latest-panel" data-screen="home">
+      <div class="log-head">
+        <h2 class="panel-title">LATEST</h2>
+        <button type="button" class="see-all" id="seeAll" hidden>SEE ALL ▶</button>
+      </div>
+      <ul class="tx-list" id="recentList"></ul>
+      <div class="empty-state" id="recentEmpty">
+        <span class="empty-art">[ · _ · ]</span>
+        <p>TAP + TO ADD YOUR FIRST ENTRY</p>
+      </div>
+    </section>
 
-        <div class="type-toggle" role="group" aria-label="Entry type">
-          <button type="button" class="toggle-btn active" data-type="expense" id="btnExpense">▼ SPEND</button>
-          <button type="button" class="toggle-btn" data-type="income" id="btnIncome">▲ EARN</button>
+    <!-- ===== ON REPEAT — active recurring rules and the bills ahead ===== -->
+    <section class="panel recur-panel collapsed" id="recurInline" data-screen="home" hidden>
+      <button type="button" class="recur-inline-head" id="recurHead">
+        <span class="recur-head-label">🔁 ON REPEAT<span class="recur-sub" id="recurSub"></span></span>
+        <span class="qb-arrow recur-arrow" id="recurArrow">▼</span>
+      </button>
+      <div class="recur-list" id="recurList" hidden></div>
+      <!-- forward projection: each upcoming recurring bill + the running balance after it -->
+      <div class="horizon" id="horizonList" hidden></div>
+    </section>
+
+    <!-- ===== QUEST LOG — its own page, opened with SEE ALL ===== -->
+    <section class="panel log-panel" data-screen="log">
+      <button type="button" class="page-back" id="logBack">◀ HOME</button>
+      <div class="log-head">
+        <h2 class="panel-title">QUEST LOG</h2>
+        <div class="log-filters" id="logFilters">
+          <button class="filter-btn active" data-filter="all">ALL</button>
+          <button class="filter-btn" data-filter="income">EARN</button>
+          <button class="filter-btn" data-filter="expense">SPEND</button>
         </div>
-
-        <!-- ⚡ context-aware quick entry: QUICK SPEND on the SPEND tab, FAST EARN on EARN -->
-        <form class="quick-add" id="quickAddForm" autocomplete="off">
-          <input type="text" id="quickAddInput" maxlength="60" placeholder='QUICK SPEND — e.g. "kopi 25k"' aria-label="Quick entry" />
-          <button type="submit" class="qa-go" id="quickAddGo" title="Add">+</button>
-        </form>
-        <div class="qa-preview" id="qaPreview" hidden></div>
-
-        <form id="txForm" autocomplete="off">
-          <label class="field">
-            <span class="field-label">QUEST NAME</span>
-            <input type="text" id="descInput" maxlength="28" placeholder="e.g. GROCERIES" required />
-          </label>
-
-          <label class="field">
-            <span class="field-label">AMOUNT</span>
-            <div class="amount-wrap">
-              <span class="dollar">Rp</span>
-              <input type="number" id="amountInput" min="0.01" step="0.01" placeholder="0.00" required />
-            </div>
-          </label>
-
-          <label class="field">
-            <span class="field-label">CATEGORY <span class="cat-auto-hint" id="catAutoHint" hidden>✨ AUTO</span></span>
-            <div class="select-wrap">
-              <select id="categoryInput"></select>
-            </div>
-          </label>
-
-          <!-- live budget ring: shows how much of THIS category's monthly limit is left -->
-          <div class="cat-ring" id="catRing" hidden>
-            <span class="cat-ring-dial">
-              <svg class="cat-ring-svg" viewBox="0 0 36 36" aria-hidden="true">
-                <circle class="cr-track" cx="18" cy="18" r="15.5"></circle>
-                <circle class="cr-fill" id="catRingFill" cx="18" cy="18" r="15.5"></circle>
-              </svg>
-              <span class="cat-ring-pct" id="catRingPct">0%</span>
-            </span>
-            <span class="cat-ring-text" id="catRingText"></span>
-          </div>
-
-          <label class="field">
-            <span class="field-label">DATE</span>
-            <button type="button" class="date-field" id="dateField"><span id="dateLabel">—</span><span
-                class="df-ico">📅</span></button>
-          </label>
-
-          <label class="field">
-            <span class="field-label">🔁 REPEAT</span>
-            <div class="select-wrap">
-              <select id="repeatInput">
-                <option value="off">OFF</option>
-                <option value="weekly">WEEKLY</option>
-                <option value="monthly">MONTHLY</option>
-              </select>
-            </div>
-          </label>
-
-          <button type="submit" class="submit-btn" id="submitBtn">⮞ ADD ENTRY</button>
-        </form>
-
-        <!-- active recurring rules live right where you create entries -->
-        <div class="recur-inline" id="recurInline" hidden>
-          <button type="button" class="recur-inline-head" id="recurHead">
-            <span class="recur-head-label">🔁 ON REPEAT<span class="recur-sub" id="recurSub"></span></span>
-            <span class="qb-arrow recur-arrow" id="recurArrow">▼</span>
-          </button>
-          <div class="recur-list" id="recurList"></div>
-          <!-- forward projection: each upcoming recurring bill + the running balance after it -->
-          <div class="horizon" id="horizonList" hidden></div>
+      </div>
+      <div class="log-search">
+        <div class="log-search-row">
+          <div class="select-wrap"><select id="catFilter"></select></div>
+          <div class="select-wrap"><select id="monthFilter"></select></div>
         </div>
-      </section>
-
-      <!-- ===== RIGHT: QUEST LOG (transactions) ===== -->
-      <section class="panel log-panel">
-        <div class="log-head">
-          <h2 class="panel-title">QUEST LOG</h2>
-          <div class="log-filters" id="logFilters">
-            <button class="filter-btn active" data-filter="all">ALL</button>
-            <button class="filter-btn" data-filter="income">EARN</button>
-            <button class="filter-btn" data-filter="expense">SPEND</button>
-          </div>
-        </div>
-        <div class="log-search">
-          <div class="log-search-row">
-            <div class="select-wrap"><select id="catFilter"></select></div>
-            <div class="select-wrap"><select id="monthFilter"></select></div>
-          </div>
-          <div class="guild-filters" id="guildFilters" hidden></div>
-        </div>
-        <div class="log-summary" id="logSummary"></div>
-        <ul class="tx-list" id="txList"></ul>
-        <div class="empty-state" id="emptyState">
-          <span class="empty-art">[ · _ · ]</span>
-          <p>NO ENTRIES</p>
-        </div>
-      </section>
-    </div>
+        <div class="guild-filters" id="guildFilters" hidden></div>
+      </div>
+      <div class="log-summary" id="logSummary"></div>
+      <ul class="tx-list" id="txList"></ul>
+      <div class="empty-state" id="emptyState">
+        <span class="empty-art">[ · _ · ]</span>
+        <p>NO ENTRIES</p>
+      </div>
+      <button type="button" class="more-rows" id="logMore" hidden></button>
+    </section>
 
     <!-- ===== CATEGORY XP BARS (Spending Map) — below the quest log ===== -->
     <section class="panel cat-panel" data-screen="map">
       <h2 class="panel-title">SPENDING MAP</h2>
+      <div class="month-bar" role="group" aria-label="Month shown">
+          <button type="button" class="month-nav" data-step="-1" aria-label="Previous month">◀</button>
+          <button type="button" class="month-now" data-step="0"><b></b><small></small></button>
+          <button type="button" class="month-nav" data-step="1" aria-label="Next month">▶</button>
+        </div>
       <div class="cat-bars" id="catBars"></div>
       <div class="empty-state small" id="catEmpty">
         <p>NO SPENDING YET</p>
@@ -560,6 +512,7 @@
     <button type="button" class="tab-btn" data-tab="map">
       <span class="tab-ico" aria-hidden="true"><svg class="pix-ico" viewBox="0 0 16 16" shape-rendering="crispEdges"><rect x="2" y="3" width="12" height="1" fill="#1c1636"/><rect x="2" y="4" width="1" height="1" fill="#1c1636"/><rect x="3" y="4" width="3" height="1" fill="#e8d6a8"/><rect x="6" y="4" width="1" height="1" fill="#c9b47f"/><rect x="7" y="4" width="2" height="1" fill="#e8d6a8"/><rect x="9" y="4" width="1" height="1" fill="#c9b47f"/><rect x="10" y="4" width="3" height="1" fill="#e8d6a8"/><rect x="13" y="4" width="1" height="1" fill="#1c1636"/><rect x="2" y="5" width="1" height="1" fill="#1c1636"/><rect x="3" y="5" width="3" height="1" fill="#e8d6a8"/><rect x="6" y="5" width="1" height="1" fill="#c9b47f"/><rect x="7" y="5" width="2" height="1" fill="#e8d6a8"/><rect x="9" y="5" width="1" height="1" fill="#c9b47f"/><rect x="10" y="5" width="3" height="1" fill="#e8d6a8"/><rect x="13" y="5" width="1" height="1" fill="#1c1636"/><rect x="2" y="6" width="1" height="1" fill="#1c1636"/><rect x="3" y="6" width="2" height="1" fill="#e8d6a8"/><rect x="5" y="6" width="1" height="1" fill="#ff6f8c"/><rect x="6" y="6" width="1" height="1" fill="#c9b47f"/><rect x="7" y="6" width="2" height="1" fill="#e8d6a8"/><rect x="9" y="6" width="1" height="1" fill="#ff6f8c"/><rect x="10" y="6" width="3" height="1" fill="#e8d6a8"/><rect x="13" y="6" width="1" height="1" fill="#1c1636"/><rect x="2" y="7" width="1" height="1" fill="#1c1636"/><rect x="3" y="7" width="3" height="1" fill="#e8d6a8"/><rect x="6" y="7" width="1" height="1" fill="#ff6f8c"/><rect x="7" y="7" width="1" height="1" fill="#e8d6a8"/><rect x="8" y="7" width="1" height="1" fill="#ff6f8c"/><rect x="9" y="7" width="1" height="1" fill="#c9b47f"/><rect x="10" y="7" width="3" height="1" fill="#e8d6a8"/><rect x="13" y="7" width="1" height="1" fill="#1c1636"/><rect x="2" y="8" width="1" height="1" fill="#1c1636"/><rect x="3" y="8" width="3" height="1" fill="#e8d6a8"/><rect x="6" y="8" width="1" height="1" fill="#c9b47f"/><rect x="7" y="8" width="1" height="1" fill="#ff6f8c"/><rect x="8" y="8" width="1" height="1" fill="#e8d6a8"/><rect x="9" y="8" width="1" height="1" fill="#c9b47f"/><rect x="10" y="8" width="3" height="1" fill="#e8d6a8"/><rect x="13" y="8" width="1" height="1" fill="#1c1636"/><rect x="2" y="9" width="1" height="1" fill="#1c1636"/><rect x="3" y="9" width="3" height="1" fill="#e8d6a8"/><rect x="6" y="9" width="1" height="1" fill="#ff6f8c"/><rect x="7" y="9" width="1" height="1" fill="#e8d6a8"/><rect x="8" y="9" width="1" height="1" fill="#ff6f8c"/><rect x="9" y="9" width="1" height="1" fill="#c9b47f"/><rect x="10" y="9" width="3" height="1" fill="#e8d6a8"/><rect x="13" y="9" width="1" height="1" fill="#1c1636"/><rect x="2" y="10" width="1" height="1" fill="#1c1636"/><rect x="3" y="10" width="2" height="1" fill="#e8d6a8"/><rect x="5" y="10" width="1" height="1" fill="#ff6f8c"/><rect x="6" y="10" width="1" height="1" fill="#c9b47f"/><rect x="7" y="10" width="2" height="1" fill="#e8d6a8"/><rect x="9" y="10" width="1" height="1" fill="#ff6f8c"/><rect x="10" y="10" width="3" height="1" fill="#e8d6a8"/><rect x="13" y="10" width="1" height="1" fill="#1c1636"/><rect x="2" y="11" width="1" height="1" fill="#1c1636"/><rect x="3" y="11" width="3" height="1" fill="#e8d6a8"/><rect x="6" y="11" width="1" height="1" fill="#c9b47f"/><rect x="7" y="11" width="2" height="1" fill="#e8d6a8"/><rect x="9" y="11" width="1" height="1" fill="#c9b47f"/><rect x="10" y="11" width="3" height="1" fill="#e8d6a8"/><rect x="13" y="11" width="1" height="1" fill="#1c1636"/><rect x="2" y="12" width="12" height="1" fill="#1c1636"/></svg></span><span class="tab-lbl">MAP</span>
     </button>
+    <button type="button" class="tab-add" id="addBtn" aria-label="New entry" title="New entry"><i aria-hidden="true"></i></button>
     <button type="button" class="tab-btn" data-tab="quests">
       <span class="tab-ico" aria-hidden="true"><svg class="pix-ico" viewBox="0 0 16 16" shape-rendering="crispEdges"><rect x="7" y="1" width="2" height="1" fill="#1c1636"/><rect x="6" y="2" width="1" height="1" fill="#1c1636"/><rect x="7" y="2" width="1" height="1" fill="#cfd6e6"/><rect x="8" y="2" width="1" height="1" fill="#8f98b0"/><rect x="9" y="2" width="1" height="1" fill="#1c1636"/><rect x="6" y="3" width="1" height="1" fill="#1c1636"/><rect x="7" y="3" width="1" height="1" fill="#cfd6e6"/><rect x="8" y="3" width="1" height="1" fill="#8f98b0"/><rect x="9" y="3" width="1" height="1" fill="#1c1636"/><rect x="6" y="4" width="1" height="1" fill="#1c1636"/><rect x="7" y="4" width="1" height="1" fill="#cfd6e6"/><rect x="8" y="4" width="1" height="1" fill="#8f98b0"/><rect x="9" y="4" width="1" height="1" fill="#1c1636"/><rect x="6" y="5" width="1" height="1" fill="#1c1636"/><rect x="7" y="5" width="1" height="1" fill="#cfd6e6"/><rect x="8" y="5" width="1" height="1" fill="#8f98b0"/><rect x="9" y="5" width="1" height="1" fill="#1c1636"/><rect x="6" y="6" width="1" height="1" fill="#1c1636"/><rect x="7" y="6" width="1" height="1" fill="#cfd6e6"/><rect x="8" y="6" width="1" height="1" fill="#8f98b0"/><rect x="9" y="6" width="1" height="1" fill="#1c1636"/><rect x="6" y="7" width="1" height="1" fill="#1c1636"/><rect x="7" y="7" width="1" height="1" fill="#cfd6e6"/><rect x="8" y="7" width="1" height="1" fill="#8f98b0"/><rect x="9" y="7" width="1" height="1" fill="#1c1636"/><rect x="6" y="8" width="1" height="1" fill="#1c1636"/><rect x="7" y="8" width="1" height="1" fill="#cfd6e6"/><rect x="8" y="8" width="1" height="1" fill="#8f98b0"/><rect x="9" y="8" width="1" height="1" fill="#1c1636"/><rect x="6" y="9" width="1" height="1" fill="#1c1636"/><rect x="7" y="9" width="1" height="1" fill="#cfd6e6"/><rect x="8" y="9" width="1" height="1" fill="#8f98b0"/><rect x="9" y="9" width="1" height="1" fill="#1c1636"/><rect x="3" y="10" width="1" height="1" fill="#1c1636"/><rect x="4" y="10" width="8" height="1" fill="#ffd23f"/><rect x="12" y="10" width="1" height="1" fill="#1c1636"/><rect x="4" y="11" width="8" height="1" fill="#c9872a"/><rect x="6" y="12" width="1" height="1" fill="#1c1636"/><rect x="7" y="12" width="2" height="1" fill="#8a5a2b"/><rect x="9" y="12" width="1" height="1" fill="#1c1636"/><rect x="6" y="13" width="1" height="1" fill="#1c1636"/><rect x="7" y="13" width="2" height="1" fill="#8a5a2b"/><rect x="9" y="13" width="1" height="1" fill="#1c1636"/><rect x="6" y="14" width="1" height="1" fill="#1c1636"/><rect x="7" y="14" width="2" height="1" fill="#8a5a2b"/><rect x="9" y="14" width="1" height="1" fill="#1c1636"/><rect x="6" y="15" width="1" height="1" fill="#1c1636"/><rect x="7" y="15" width="2" height="1" fill="#ffd23f"/><rect x="9" y="15" width="1" height="1" fill="#1c1636"/></svg></span><span class="tab-lbl">QUESTS</span>
     </button>
@@ -567,6 +520,82 @@
       <img class="tab-ico tab-octo" src="logo.png?v=1" alt="" aria-hidden="true" /><span class="tab-lbl">MORE</span>
     </button>
   </nav>
+
+  <!-- ===== NEW ENTRY — a panel that rises from the bottom, on every tab ===== -->
+  <div class="sheet" id="entrySheet" hidden>
+    <section class="panel form-panel" id="entryCard" role="dialog" aria-modal="true" aria-labelledby="entryTitle" tabindex="-1">
+      <div class="sheet-head">
+        <h2 class="panel-title" id="entryTitle">NEW ENTRY</h2>
+        <button type="button" class="sheet-x" id="entryClose" aria-label="Close">✕</button>
+      </div>
+      <div class="type-toggle" role="group" aria-label="Entry type">
+        <button type="button" class="toggle-btn active" data-type="expense" id="btnExpense">▼ SPEND</button>
+        <button type="button" class="toggle-btn" data-type="income" id="btnIncome">▲ EARN</button>
+      </div>
+
+      <form id="txForm" autocomplete="off">
+        <label class="field">
+          <span class="field-label">AMOUNT</span>
+          <div class="amount-wrap">
+            <span class="dollar">Rp</span>
+            <input type="number" inputmode="decimal" id="amountInput" min="0.01" step="0.01" placeholder="0.00" required />
+          </div>
+        </label>
+
+        <label class="field">
+          <span class="field-label">CATEGORY <span class="cat-auto-hint" id="catAutoHint" hidden>✨ AUTO</span></span>
+          <div class="select-wrap">
+            <select id="categoryInput"></select>
+          </div>
+        </label>
+
+        <!-- live budget ring: shows how much of THIS category's monthly limit is left -->
+        <div class="cat-ring" id="catRing" hidden>
+          <span class="cat-ring-dial">
+            <svg class="cat-ring-svg" viewBox="0 0 36 36" aria-hidden="true">
+              <circle class="cr-track" cx="18" cy="18" r="15.5"></circle>
+              <circle class="cr-fill" id="catRingFill" cx="18" cy="18" r="15.5"></circle>
+            </svg>
+            <span class="cat-ring-pct" id="catRingPct">0%</span>
+          </span>
+          <span class="cat-ring-text" id="catRingText"></span>
+        </div>
+
+        <label class="field">
+          <span class="field-label">NAME</span>
+          <input type="text" id="descInput" maxlength="28" placeholder="e.g. GROCERIES" required />
+        </label>
+
+        <details class="fold" id="entryMore">
+          <summary><span>DATE &amp; REPEAT</span><span class="fold-now" id="entryWhen"></span></summary>
+          <label class="field">
+            <span class="field-label">DATE</span>
+            <button type="button" class="date-field" id="dateField"><span id="dateLabel">—</span><span
+                class="df-ico">📅</span></button>
+          </label>
+
+          <label class="field" id="repeatField">
+            <span class="field-label">🔁 REPEAT</span>
+            <div class="select-wrap">
+              <select id="repeatInput">
+                <option value="off">OFF</option>
+                <option value="weekly">WEEKLY</option>
+                <option value="monthly">MONTHLY</option>
+              </select>
+            </div>
+          </label>
+        </details>
+        <button type="submit" class="submit-btn" id="submitBtn">⮞ ADD ENTRY</button>
+      </form>
+      <div class="quick-box" id="quickBox">
+        <form class="quick-add" id="quickAddForm" autocomplete="off">
+          <input type="text" id="quickAddInput" maxlength="60" placeholder='QUICK SPEND — e.g. "kopi 25k"' aria-label="Quick entry" />
+          <button type="submit" class="qa-go" id="quickAddGo" title="Add">+</button>
+        </form>
+        <div class="qa-preview" id="qaPreview" hidden></div>
+      </div>
+    </section>
+  </div>
 
   <!-- print-only report (filled in by exportPDF) -->
   <div class="print-report" id="printReport" aria-hidden="true"></div>
@@ -831,7 +860,7 @@
     </div>
   </div>
 
-  <script src="app.js?v=197"></script>
+  <script src="app.js?v=198"></script>
 </body>
 
 </html>

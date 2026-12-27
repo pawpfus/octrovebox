@@ -263,7 +263,10 @@ const els = {
   dateField: $('dateField'), dateLabel: $('dateLabel'),
   calOverlay: $('calOverlay'), calPrev: $('calPrev'), calNext: $('calNext'), calTitle: $('calTitle'), calGrid: $('calGrid'), calToday: $('calToday'),
   btnExpense: $('btnExpense'), btnIncome: $('btnIncome'), submit: $('submitBtn'),
-  list: $('txList'), emptyState: $('emptyState'),
+  list: $('txList'), emptyState: $('emptyState'), logMore: $('logMore'),
+  recent: $('recentList'), recentEmpty: $('recentEmpty'), seeAll: $('seeAll'),
+  sheet: $('entrySheet'), sheetCard: $('entryCard'), sheetTitle: $('entryTitle'),
+  entryMore: $('entryMore'), entryWhen: $('entryWhen'), repeatField: $('repeatField'), quickBox: $('quickBox'),
   catFilter: $('catFilter'), monthFilter: $('monthFilter'), logSummary: $('logSummary'),
   catBars: $('catBars'), catEmpty: $('catEmpty'),
   filters: $('logFilters'), mute: $('muteBtn'), music: $('musicBtn'),
@@ -316,7 +319,7 @@ const els = {
   pinSetBtn: $('pinSetBtn'), pinOffBtn: $('pinOffBtn'),
   // currency + effects
   currencySelect: $('currencySelect'), fxBtn: $('fxBtn'),
-  // recurring (auto-pilot) — lives inside the New Entry panel
+  // recurring (auto-pilot)
   repeatInput: $('repeatInput'),
   recurInline: $('recurInline'), recurList: $('recurList'), recurSub: $('recurSub'),
   recurHead: $('recurHead'), recurArrow: $('recurArrow'),
@@ -756,9 +759,11 @@ function fitStat(el, a, b) {
   el.classList.toggle('abbrev', !statsExpanded && Math.max(Math.abs(a), Math.abs(b)) >= ABBREV_AT);
 }
 function animateValue(el, from, to, dur = 650) {
+  const run = el._run = {};       // a newer figure cancels this count-up
   if (from === to) { el.textContent = statFmt(to); return; }
   const start = performance.now();
   function frame(t) {
+    if (el._run !== run) return;
     const k = Math.min(1, (t - start) / dur);
     const eased = 1 - Math.pow(1 - k, 3);
     el.textContent = statFmt(Math.round(from + (to - from) * eased));
@@ -766,18 +771,54 @@ function animateValue(el, from, to, dur = 650) {
   }
   requestAnimationFrame(frame);
 }
+/* ---- which month INCOME, SPENT and the SPENDING MAP show ---- */
+let viewMonth = null;          // year * 12 + month; null = this month, so it rolls over by itself
+function thisMonth() { const d = new Date(); return d.getFullYear() * 12 + d.getMonth(); }
+function shownMonth() { return viewMonth === null ? thisMonth() : viewMonth; }
+function monthName(k) { return MONTHS[k % 12] + ' ' + Math.floor(k / 12); }
+function monthRange() {
+  const now = thisMonth();
+  return state.transactions.reduce((r, t) => { const k = txMonthKey(t); return [Math.min(r[0], k), Math.max(r[1], k)]; }, [now, now]);
+}
+// balance is all-time; income and spent belong to the month on show
+function shownStats() {
+  const k = shownMonth();
+  const { income, expense } = monthTotals(Math.floor(k / 12), k % 12);
+  return { income, expense, balance: totals().balance };
+}
+function renderMonthBars() {
+  const [first, last] = monthRange();
+  if (viewMonth !== null && (viewMonth < first || viewMonth > last)) viewMonth = null;
+  const k = shownMonth(), now = thisMonth();
+  document.querySelectorAll('.month-bar').forEach((bar) => {
+    bar.querySelector('b').textContent = monthName(k);
+    bar.querySelector('small').textContent = k === now ? 'THIS MONTH' : 'BACK TO THIS MONTH';
+    bar.querySelector('.month-now').disabled = k === now;
+    bar.querySelector('[data-step="-1"]').disabled = k <= first;
+    bar.querySelector('[data-step="1"]').disabled = k >= last;
+  });
+}
+function stepMonth(step) {
+  const next = step ? shownMonth() + step : thisMonth();
+  viewMonth = next === thisMonth() ? null : next;
+  renderMonthBars(); repaintStats(); renderCats();
+}
+
 // repaint the three stats in place (no count-up) — used by the tap-to-expand toggle
 function repaintStats() {
-  const { income, expense, balance } = totals();
+  const { income, expense, balance } = shownStats();
   [['income', income], ['expense', expense], ['balance', balance]].forEach(([k, v]) => {
     if (!els[k]) return;
     fitStat(els[k], v, v);
+    els[k]._run = null;
     els[k].textContent = statFmt(v);
+    prevStat[k] = v;
   });
 }
 
 function renderStats(prevLevel) {
-  const { income, expense, balance } = totals();
+  renderMonthBars();
+  const { income, expense, balance } = shownStats();
   fitStat(els.income, prevStat.income, income);
   fitStat(els.expense, prevStat.expense, expense);
   fitStat(els.balance, prevStat.balance, balance);
@@ -815,13 +856,22 @@ function matchesFilters(t) {
   return true;
 }
 
-function renderList() {
-  fillMonthFilter();
-  const items = state.transactions
-    .filter(matchesFilters)
-    .slice().sort((a, b) => txDate(b) - txDate(a)); // newest date first (handles backdated entries)
+const byNewest = (a, b) => txDate(b) - txDate(a) || b.id - a.id;   // newest date first (handles backdated entries)
+const LATEST = 5, LOG_STEP = 50;
+let logRows = LOG_STEP;        // rows drawn on the QUEST LOG page; SHOW MORE adds another step
 
-  els.list.innerHTML = '';
+function renderLatest() {
+  const items = state.transactions.slice().sort(byNewest).slice(0, LATEST);
+  els.recent.replaceChildren(...items.map(txRow));
+  els.recentEmpty.hidden = items.length > 0;
+  els.seeAll.hidden = !items.length;
+}
+
+function renderList() {
+  renderLatest();
+  fillMonthFilter();
+  const items = state.transactions.filter(matchesFilters).sort(byNewest);
+
   els.emptyState.style.display = items.length ? 'none' : 'block';
 
   // filtered summary: count + net (income − expense of shown)
@@ -833,31 +883,36 @@ function renderList() {
     ? `${items.length} ${anyFilter ? 'MATCH' : 'ENTR' + (items.length === 1 ? 'Y' : 'IES')} · <span class="sum-net ${net >= 0 ? 'pos' : 'neg'}">${net >= 0 ? '+' : ''}${fmt(net)}</span>`
     : '';
 
-  items.forEach((t) => {
-    const c = catInfo(t.type, t.category);
-    const li = document.createElement('li');
-    li.className = 'tx-item';
-    const dObj = new Date(txDate(t));
-    const sameYear = dObj.getFullYear() === new Date().getFullYear();
-    const date = dObj.toLocaleDateString('en-US', sameYear ? { month: 'short', day: 'numeric' } : { year: 'numeric', month: 'short', day: 'numeric' });
-    const o = txOwner(t);
-    const ownerBadge = guildOn()
-      ? `<span class="tx-owner" style="color:${GUILD_COLORS[o]};border-color:${GUILD_COLORS[o]}">${escapeHtml(playerName(o))}</span>`
-      : '';
-    li.innerHTML = `
-      <span class="tx-icon" style="background:${CAT_COLORS[t.category] || '#2e2e63'}22;border-color:${CAT_COLORS[t.category] || '#050510'}">${c.icon}</span>
-      <span class="tx-body">
-        <span class="tx-desc">${escapeHtml(t.desc)}</span>
-        <span class="tx-meta">${c.name} · ${date}${ownerBadge}</span>
-      </span>
-      <span class="tx-amount ${t.type}">${t.type === 'income' ? '+' : '-'}${fmt(t.amount).replace('-','')}</span>
-      <span class="tx-actions">
-        <button class="tx-edit" title="Edit" data-id="${t.id}">✎</button>
-        <button class="tx-del" title="Delete" data-id="${t.id}">✕</button>
-      </span>
-    `;
-    els.list.appendChild(li);
-  });
+  els.list.replaceChildren(...items.slice(0, logRows).map(txRow));
+  els.logMore.hidden = items.length <= logRows;
+  els.logMore.textContent = 'SHOW MORE (' + (items.length - logRows) + ')';
+}
+
+// one entry, as drawn on HOME and on the QUEST LOG page
+function txRow(t) {
+  const c = catInfo(t.type, t.category);
+  const li = document.createElement('li');
+  li.className = 'tx-item';
+  const dObj = new Date(txDate(t));
+  const sameYear = dObj.getFullYear() === new Date().getFullYear();
+  const date = dObj.toLocaleDateString('en-US', sameYear ? { month: 'short', day: 'numeric' } : { year: 'numeric', month: 'short', day: 'numeric' });
+  const o = txOwner(t);
+  const ownerBadge = guildOn()
+    ? `<span class="tx-owner" style="color:${GUILD_COLORS[o]};border-color:${GUILD_COLORS[o]}">${escapeHtml(playerName(o))}</span>`
+    : '';
+  li.innerHTML = `
+    <span class="tx-icon" style="background:${CAT_COLORS[t.category] || '#2e2e63'}22;border-color:${CAT_COLORS[t.category] || '#050510'}">${c.icon}</span>
+    <span class="tx-body">
+      <span class="tx-desc">${escapeHtml(t.desc)}</span>
+      <span class="tx-meta">${c.name} · ${date}${ownerBadge}</span>
+    </span>
+    <span class="tx-amount ${t.type}">${t.type === 'income' ? '+' : '-'}${fmt(t.amount).replace('-','')}</span>
+    <span class="tx-actions">
+      <button class="tx-edit" title="Edit" data-id="${t.id}">✎</button>
+      <button class="tx-del" title="Delete" data-id="${t.id}">✕</button>
+    </span>
+  `;
+  return li;
 }
 
 function fillCatFilter() {
@@ -881,15 +936,16 @@ function fillMonthFilter() {
 }
 
 function renderCats() {
-  const spend = {};
+  const spend = {}, month = shownMonth();
   state.transactions.forEach((t) => {
-    if (t.type === 'expense') spend[t.category] = (spend[t.category] || 0) + t.amount;
+    if (t.type === 'expense' && txMonthKey(t) === month) spend[t.category] = (spend[t.category] || 0) + t.amount;
   });
   const entries = Object.entries(spend).sort((a, b) => b[1] - a[1]);
   const max = Math.max(...entries.map((e) => e[1]), 1);
 
   els.catBars.innerHTML = '';
   els.catEmpty.style.display = entries.length ? 'none' : 'block';
+  els.catEmpty.querySelector('p').textContent = 'NO SPENDING IN ' + monthName(month);
 
   const total = entries.reduce((s, e) => s + e[1], 0);
   entries.forEach(([id, amt], i) => {
@@ -1980,11 +2036,12 @@ function renderJars() {
     state.transactions.push(makeTx(p));
     learnCategory(p.desc, p.type, p.category);
     save(); saveBlink();
+    closeEntry();
     p.type === 'income' ? sfx.coin() : sfx.spend();
     renderAll();
     if (p.type === 'income') flyCoinsTo(els.balanceCard); else hitBoss(p.amount);
-    showToast(`${arrow(p.type)} ${fmt(p.amount)} · ${escapeHtml(p.desc)}`);
-    input.value = ''; preview.hidden = true; input.focus();
+    showToast(`${arrow(p.type)} ${fmt(p.amount)} · ${p.desc}`);
+    input.value = ''; preview.hidden = true;
   });
   syncQuickAddType();   // set the initial QUICK SPEND / ▼ label
 })();
@@ -2891,8 +2948,7 @@ function runRecurring() {
 function renderRecurring() {
   if (!els.recurList) return;
   const list = state.recurring || [];
-  // the whole block only appears once there's at least one rule, keeping the
-  // New Entry panel tidy (the 🔁 REPEAT field above is the entry point)
+  // the panel only appears once there's at least one rule
   if (els.recurInline) els.recurInline.hidden = list.length === 0;
   if (els.recurSub) els.recurSub.textContent = list.length ? ' · ' + list.length + ' ACTIVE' : '';
   els.recurList.innerHTML = '';
@@ -2975,7 +3031,7 @@ function maybeBackupReminder() {
 const OB_STEPS = [
   { art: '<img class="ob-logo" src="logo.png?v=1" alt="Octrovebox" />', title: 'WELCOME TO OCTROVEBOX', body: 'Track your money like a retro RPG. Everything stays on your device.' },
   { art: '★',  title: 'SET YOUR BALANCE',     body: 'Tap START ✎ and enter how much money you have now.' },
-  { art: '⮞',  title: 'LOG AN ENTRY',         body: 'Record what you SPEND or EARN. Use REPEAT for salary, rent or subscriptions.' },
+  { art: '+',  title: 'LOG AN ENTRY',         body: 'Tap + at the bottom and record what you SPEND or EARN. Use REPEAT for salary, rent or subscriptions.' },
   { art: '⚔️', title: 'BEAT THE BOSS',        body: 'Set a monthly budget and stay under it. New skins unlock as your savings grow.' },
 ];
 let obIdx = 0;
@@ -3191,7 +3247,12 @@ let calView = { y: 0, m: 0 };         // month currently shown in the popup
 function fmtDateLabel(ts) {
   return new Date(ts).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' }).toUpperCase();
 }
-function setPickerDate(ts) { pickerDate = ts; els.dateLabel.textContent = fmtDateLabel(ts); }
+function setPickerDate(ts) { pickerDate = ts; els.dateLabel.textContent = fmtDateLabel(ts); showWhen(); }
+// the folded DATE & REPEAT line still says what is set inside
+function showWhen() {
+  const rep = editingId == null ? els.repeatInput.value : 'off';
+  els.entryWhen.textContent = (tsToYmd(pickerDate) === todayStr() ? 'TODAY' : fmtDateLabel(pickerDate)) + (rep === 'off' ? '' : ' · ' + rep.toUpperCase());
+}
 function setDateToday() { setPickerDate(Date.now()); }
 function renderCal() {
   els.calTitle.textContent = MONTHS[calView.m] + ' ' + calView.y;
@@ -3221,6 +3282,37 @@ function shiftCal(delta) {
   renderCal();
 }
 
+/* ---- the entry panel: + opens it empty, ✎ opens it on an entry ---- */
+let sheetFrom = null;              // what to focus again once it closes
+function fitSheet() {              // keep the panel above the phone keyboard
+  const v = window.visualViewport;
+  if (!v || els.sheet.hidden || v.scale > 1.01) return;
+  els.sheet.style.top = v.offsetTop + 'px';
+  els.sheet.style.height = v.height + 'px';
+}
+function openEntry() {
+  const editing = editingId != null;
+  sheetFrom = document.activeElement;
+  els.toast.classList.remove('show');
+  els.sheetTitle.textContent = editing ? 'EDIT ENTRY' : 'NEW ENTRY';
+  els.repeatField.hidden = els.quickBox.hidden = editing;
+  els.entryMore.open = editing;
+  showWhen();
+  els.sheet.hidden = false;
+  document.body.classList.add('sheet-open');
+  fitSheet();
+  els.sheetCard.scrollTop = 0;
+  (editing ? els.sheetCard : els.amount).focus({ preventScroll: true });
+}
+function closeEntry() {
+  if (els.sheet.hidden) return;
+  if (editingId != null) resetForm();       // an unsaved edit is dropped; a half-typed new entry is kept
+  els.sheet.hidden = true;
+  document.body.classList.remove('sheet-open');
+  if (sheetFrom && sheetFrom.isConnected) sheetFrom.focus({ preventScroll: true });
+  else document.activeElement.blur();
+}
+
 function startEdit(id) {
   const tx = state.transactions.find((t) => t.id === Number(id));
   if (!tx) return;
@@ -3231,8 +3323,7 @@ function startEdit(id) {
   els.category.value = tx.category;
   setPickerDate(txDate(tx));
   els.submit.textContent = '✓ SAVE EDIT';
-  els.form.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  els.desc.focus();
+  openEntry();
 }
 
 // drop whatever is in the entry form, including an edit in progress
@@ -3260,6 +3351,7 @@ function addTx(e) {
     els.form.reset(); setDateToday();
     catTouched = false; if (els.catAutoHint) els.catAutoHint.hidden = true;
     els.submit.textContent = submitLabel();
+    closeEntry();
     showToast('✓ ENTRY UPDATED');
     return;
   }
@@ -3279,6 +3371,7 @@ function addTx(e) {
     owner,
   });
 
+  showToast((currentType === 'income' ? '▲ ' : '▼ ') + fmt(amount) + ' · ' + desc);   // the panel can be open on any tab
   // "repeat" set → also create an auto-pilot rule, due one period from this entry
   const rep = els.repeatInput ? els.repeatInput.value : 'off';
   if (rep === 'weekly' || rep === 'monthly') {
@@ -3291,6 +3384,7 @@ function addTx(e) {
   if (els.repeatInput) els.repeatInput.value = 'off';
   addXp(10);            // +10 XP for logging an entry — leveling now rewards *playing*
   save(); saveBlink();
+  closeEntry();
 
   currentType === 'income' ? sfx.coin() : sfx.spend();
   renderAll(prevLevel);
@@ -3303,7 +3397,7 @@ function addTx(e) {
   els.form.reset();
   setDateToday();
   catTouched = false; if (els.catAutoHint) els.catAutoHint.hidden = true;
-  els.desc.focus();
+  renderCatRing();
 }
 
 function deleteTx(id) {
@@ -4230,7 +4324,7 @@ if (els.recurHead) els.recurHead.addEventListener('click', () => {
   renderHorizon();   // fold/unfold the forecast along with the rules list
   if (opening) beep([330, 440, 587], 0.06, 'square', 0.04); else sfx.click();
 });
-// stop a rule from the inline list in the New Entry panel
+// stop a rule from the list
 if (els.recurList) els.recurList.addEventListener('click', (e) => {
   const btn = e.target.closest('.rc-del');
   if (btn) removeRecurring(btn.dataset.id);
@@ -4382,17 +4476,35 @@ els.mbossList.addEventListener('click', (e) => {
   if (btn) removeCatBudget(btn.dataset.cat);
 });
 
-els.list.addEventListener('click', (e) => {
+[els.list, els.recent].forEach((list) => list.addEventListener('click', (e) => {
   const ed = e.target.closest('.tx-edit');
   if (ed) { startEdit(ed.dataset.id); return; }
   const del = e.target.closest('.tx-del');
   if (del) deleteTx(del.dataset.id);
+}));
+els.seeAll.addEventListener('click', () => { sfx.click(); logRows = LOG_STEP; renderList(); window.goToTab('log'); });
+$('logBack').addEventListener('click', () => { sfx.click(); window.goToTab('home'); });
+els.logMore.addEventListener('click', () => { sfx.click(); logRows += LOG_STEP; renderList(); });
+
+// the entry panel
+$('addBtn').addEventListener('click', () => { sfx.click(); openEntry(); });
+$('entryClose').addEventListener('click', () => { sfx.click(); closeEntry(); });
+els.sheet.addEventListener('click', (e) => { if (e.target === els.sheet) closeEntry(); });
+els.repeatInput.addEventListener('change', showWhen);
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || els.sheet.hidden || lockOpen()) return;
+  if (els.calOverlay.hidden) closeEntry(); else els.calOverlay.hidden = true;
+});
+if (window.visualViewport) ['resize', 'scroll'].forEach((n) => window.visualViewport.addEventListener(n, fitSheet));
+
+// month picker (HOME and SPENDING MAP share the same month)
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('.month-bar button');
+  if (b) { sfx.click(); stepMonth(Number(b.dataset.step)); }
 });
 
 /* ---- swipe a ledger row: left → delete, right → edit (touch only) ---- */
-(function swipeRows() {
-  const list = els.list;
-  if (!list) return;
+[els.list, els.recent].forEach(function swipeRows(list) {
   const THRESH = 72;              // px past which the gesture commits
   let row = null, startX = 0, startY = 0, dx = 0, decided = false, horiz = false;
   list.addEventListener('touchstart', (e) => {
@@ -4438,7 +4550,7 @@ els.list.addEventListener('click', (e) => {
   }
   list.addEventListener('touchend', endSwipe, { passive: true });
   list.addEventListener('touchcancel', endSwipe, { passive: true });
-})();
+});
 
 els.filters.addEventListener('click', (e) => {
   const btn = e.target.closest('.filter-btn');
@@ -4446,10 +4558,10 @@ els.filters.addEventListener('click', (e) => {
   currentFilter = btn.dataset.filter;
   [...els.filters.children].forEach((b) => b.classList.toggle('active', b === btn));
   sfx.click();
-  renderList();
+  logRows = LOG_STEP; renderList();
 });
-els.catFilter.addEventListener('change', () => { catFilterVal = els.catFilter.value; sfx.click(); renderList(); });
-els.monthFilter.addEventListener('change', () => { monthFilterVal = els.monthFilter.value; sfx.click(); renderList(); });
+els.catFilter.addEventListener('change', () => { catFilterVal = els.catFilter.value; sfx.click(); logRows = LOG_STEP; renderList(); });
+els.monthFilter.addEventListener('change', () => { monthFilterVal = els.monthFilter.value; sfx.click(); logRows = LOG_STEP; renderList(); });
 
 els.mute.addEventListener('click', () => {
   state.soundOn = !state.soundOn;
@@ -4663,9 +4775,7 @@ if ('serviceWorker' in navigator) {
   // run after first paint so panels/handlers are wired
   window.addEventListener('load', () => setTimeout(() => {
     if (go === 'add') {
-      const panel = document.querySelector('.form-panel');
-      if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      if (els.desc) els.desc.focus({ preventScroll: true });
+      openEntry();
     } else if (go === 'quests') {
       if (els.questScroll && els.questScroll.hidden && els.questToggle) els.questToggle.click();
       const panel = document.querySelector('.quests-panel');
@@ -6306,8 +6416,9 @@ function payoffPlan(debts, budget, strategy) {
   const KEY = 'octroTab';
 
   function setTab(tab, remember) {
-    if (!TABS.includes(tab)) tab = 'home';
+    if (tab !== 'log' && !TABS.includes(tab)) tab = 'home';     // 'log' is a page of HOME, without a button
     screen.dataset.tab = tab;
+    if (tab === 'log') { tab = 'home'; remember = false; }
     btns.forEach((b) => {
       const on = b.dataset.tab === tab;
       b.classList.toggle('is-on', on);
@@ -6350,6 +6461,7 @@ function payoffPlan(debts, budget, strategy) {
     win('importOverlay', () => el('importClose').click()),
     win('calOverlay', () => { el('calOverlay').hidden = true; }),
     win('recapOverlay', closeRecap),
+    win('entrySheet', closeEntry),
     win('deepOverlay', () => el('deepExit').click()),
     { count: () => (screen.dataset.tab === 'home' ? 0 : 1), close: () => window.goToTab('home') },
   ];
@@ -6376,7 +6488,7 @@ function payoffPlan(debts, budget, strategy) {
     sync();
   });
   const watch = new MutationObserver(sync);
-  ['lockOverlay', 'onboardOverlay', 'curOverlay', 'memOverlay', 'importOverlay', 'calOverlay', 'recapOverlay', 'deepOverlay']
+  ['lockOverlay', 'onboardOverlay', 'curOverlay', 'memOverlay', 'importOverlay', 'calOverlay', 'recapOverlay', 'entrySheet', 'deepOverlay']
     .forEach((id) => watch.observe(el(id), { attributes: true, attributeFilter: ['hidden'] }));
   watch.observe(screen, { attributes: true, attributeFilter: ['data-tab'] });
   document.addEventListener('click', () => setTimeout(sync, 0));   // onboarding steps, and the first tap
