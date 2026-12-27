@@ -27,7 +27,7 @@
   <link rel="preload" href="fonts/press-start-2p-latin.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="fonts/vt323-latin.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="fonts/octro-pixels.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="styles.css?v=211" />
+  <link rel="stylesheet" href="styles.css?v=212" />
 </head>
 
 <body>
@@ -108,6 +108,8 @@
           <span class="stat-value" id="expenseValue">Rp0</span>
         </div>
       </div>
+      <!-- what the monthly budget still allows; opens the Budget Boss -->
+      <button type="button" class="budget-left hud-home" id="budgetLeft" hidden></button>
       <div class="hud-home">
         <div class="editor hidden" id="startEditor">
           <span class="field-label">STARTING BALANCE</span>
@@ -129,6 +131,12 @@
         <span class="oracle-more" id="oracleMore" hidden>▼</span>
       </div>
       <p class="oracle-note">NOT FINANCIAL ADVICE</p>
+    </section>
+
+    <!-- ===== BACKUP LINE — stays until a backup is made ===== -->
+    <section class="panel backup-line" id="backupLine" data-screen="home" hidden>
+      <p><b id="backupAge"></b><span id="backupNote"></span></p>
+      <button type="button" class="see-all" id="backupNow">💾 SAVE</button>
     </section>
 
     <!-- ===== FIRST QUESTS — one-time coaching board for brand-new players ===== -->
@@ -177,6 +185,7 @@
         </div>
       </div>
       <div class="log-search">
+        <input type="search" id="logQuery" maxlength="28" placeholder="SEARCH A NAME" aria-label="Search entries by name" autocomplete="off" enterkeyhint="search" />
         <div class="log-search-row">
           <div class="select-wrap"><select id="catFilter"></select></div>
           <div class="select-wrap"><select id="monthFilter"></select></div>
@@ -621,7 +630,7 @@
           <button type="button" class="mem-btn" id="restoreBtn">LOAD FROM FILE</button>
         </div>
         <p class="mem-last" id="memLast"></p>
-        <input type="file" id="restoreInput" accept="application/json,.json" hidden />
+        <input type="file" id="restoreInput" accept="application/json,.json,text/plain,.txt" hidden />
       </div>
     </div>
   </div>
@@ -875,7 +884,7 @@
     </div>
   </div>
 
-  <script src="app.js?v=201"></script>
+  <script src="app.js?v=202"></script>
 </body>
 
 </html>

@@ -197,7 +197,6 @@ let state = {
   currency: 'IDR',      // active currency code (see CURRENCIES)
   recurring: [],        // auto-pilot templates: { id, type, desc, amount, category, freq, nextDue, lastRun }
   lastBackup: 0,        // ts of the last exported backup (0 = never)
-  backupNudge: '',      // YYYY-MM-DD we last reminded about backing up
   onboarded: false,     // has the first-run tour been seen/dismissed?
   effects: 'auto',      // ambient animation: 'auto' (follow system) | 'on' | 'off'
   // THE GUILD — local 2-player household co-op (one install, no backend).
@@ -219,6 +218,7 @@ let appReady = false;   // true after init, so quests don't celebrate on load
 let currentType = 'expense';
 let currentFilter = 'all';      // type filter: all / income / expense
 let catFilterVal = 'all';       // quest-log category filter
+let logQuery = '';              // quest-log name search, lower case
 let monthFilterVal = 'all';     // quest-log month filter (y*12+m, or 'all')
 let playerFilterVal = 'all';    // quest-log player filter (all / p1 / p2) — Guild mode
 let editingId = null; // id of the transaction being edited (null = adding new)
@@ -241,6 +241,7 @@ const els = {
   undoBar: $('undoBar'), undoText: $('undoText'), undoBtn: $('undoBtn'),
   sheet: $('entrySheet'), sheetCard: $('entryCard'), sheetTitle: $('entryTitle'),
   entryMore: $('entryMore'), entryWhen: $('entryWhen'), repeatField: $('repeatField'), entryDelete: $('entryDelete'),
+  budgetLeft: $('budgetLeft'), backupLine: $('backupLine'), logQuery: $('logQuery'),
   catFilter: $('catFilter'), monthFilter: $('monthFilter'), logSummary: $('logSummary'),
   catBars: $('catBars'), catEmpty: $('catEmpty'),
   filters: $('logFilters'), mute: $('muteBtn'), music: $('musicBtn'),
@@ -771,10 +772,18 @@ function renderMonthBars() {
     bar.querySelector('[data-step="1"]').disabled = k >= last;
   });
 }
+// only for this month: a past month has nothing left to spend
+function renderBudgetLeft() {
+  const now = new Date(), left = state.budget - monthSpend();
+  const days = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() - now.getDate() + 1;     // today included
+  els.budgetLeft.hidden = !state.budget || viewMonth !== null;
+  els.budgetLeft.classList.toggle('over', left < 0);
+  els.budgetLeft.innerHTML = `<span>${left < 0 ? 'OVER BUDGET' : 'BUDGET LEFT'}</span><b>${fmt(Math.abs(left))}</b><span>${days} ${days === 1 ? 'DAY' : 'DAYS'}</span>`;
+}
 function stepMonth(step) {
   const next = step ? shownMonth() + step : thisMonth();
   viewMonth = next === thisMonth() ? null : next;
-  renderMonthBars(); repaintStats(); renderCats();
+  renderMonthBars(); repaintStats(); renderBudgetLeft(); renderCats();
 }
 
 // repaint the three stats in place (no count-up) — used by the tap-to-expand toggle
@@ -790,7 +799,7 @@ function repaintStats() {
 }
 
 function renderStats(prevLevel) {
-  renderMonthBars();
+  renderMonthBars(); renderBudgetLeft();
   const { income, expense, balance } = shownStats();
   fitStat(els.income, prevStat.income, income);
   fitStat(els.expense, prevStat.expense, expense);
@@ -825,12 +834,15 @@ function renderStats(prevLevel) {
 
 function txMonthKey(t) { const d = new Date(txDate(t)); return d.getFullYear() * 12 + d.getMonth(); }
 function matchesFilters(t) {
+  if (logQuery && !String(t.desc).toLowerCase().includes(logQuery)) return false;
   if (currentFilter !== 'all' && t.type !== currentFilter) return false;
   if (catFilterVal !== 'all' && t.category !== catFilterVal) return false;
   if (monthFilterVal !== 'all' && txMonthKey(t) !== Number(monthFilterVal)) return false;
   if (guildOn() && playerFilterVal !== 'all' && txOwner(t) !== playerFilterVal) return false;
   return true;
 }
+
+function clearSearch() { logQuery = els.logQuery.value = ''; }
 
 const byNewest = (a, b) => txDate(b) - txDate(a) || b.id - a.id;   // newest date first (handles backdated entries)
 const LATEST = 5, LOG_STEP = 50;
@@ -854,7 +866,7 @@ function renderList() {
   let inc = 0, exp = 0;
   items.forEach((t) => { if (t.type === 'income') inc += t.amount; else exp += t.amount; });
   const net = inc - exp;
-  const anyFilter = currentFilter !== 'all' || catFilterVal !== 'all' || monthFilterVal !== 'all';
+  const anyFilter = logQuery || currentFilter !== 'all' || catFilterVal !== 'all' || monthFilterVal !== 'all';
   els.logSummary.innerHTML = state.transactions.length
     ? `${items.length} ${anyFilter ? 'MATCH' : 'ENTR' + (items.length === 1 ? 'Y' : 'IES')} · <span class="sum-net ${net >= 0 ? 'pos' : 'neg'}">${net >= 0 ? '+' : ''}${fmt(net)}</span>`
     : '';
@@ -2962,16 +2974,18 @@ function removeRecurring(id) {
 }
 
 /* ============================================================
-   AUTO-BACKUP REMINDER — a gentle nudge to export a backup when
-   data is piling up and hasn't been saved off-device in a while.
+   BACKUP LINE — a quiet line on HOME once entries have gone two
+   weeks without a backup file. It stays until one is made.
 ============================================================ */
-const BACKUP_INTERVAL = 14 * 86400000; // 14 days
-function maybeBackupReminder() {
-  if (state.transactions.length < 8) return;
-  if (Date.now() - (state.lastBackup || 0) < BACKUP_INTERVAL) return;
-  if (state.backupNudge === todayStr()) return;     // already nudged today
-  state.backupNudge = todayStr(); save();
-  setTimeout(() => showToast('💾 TIME TO BACK UP: MORE ▸ OPTIONS ▸ MEMORY CARD'), 3800);
+const BACKUP_DAYS = 14, NEW_DAYS = 3;
+function renderBackupLine() {
+  const now = Date.now(), last = state.lastBackup || 0;
+  // ids are creation times, so a brand-new or sample game isn't bothered yet
+  const since = last || state.transactions.reduce((m, t) => Math.min(m, t.id), now) + (BACKUP_DAYS - NEW_DAYS) * -86400000;
+  const days = Math.floor((now - last) / 86400000);
+  els.backupLine.hidden = state.transactions.length < 8 || now - since < BACKUP_DAYS * 86400000;
+  $('backupAge').textContent = last ? 'BACKUP: ' + days + ' DAYS AGO' : 'NO BACKUP YET';
+  $('backupNote').textContent = state.pinHash ? 'The file is not PIN-locked.' : 'Saved only on this device.';
 }
 
 /* ============================================================
@@ -3054,6 +3068,7 @@ function renderAll(prevLevel) {
   renderPlayerFilter();
   renderList();
   renderCats();
+  renderBackupLine();
   renderBudget();
   renderGoal();
   renderJars();
@@ -3645,21 +3660,40 @@ function buildReport() {
 }
 
 /* ---- backup (export JSON) & restore (import JSON) ---- */
+const backupJson = () => JSON.stringify({ ...saveData(), schema: SCHEMA, lastBackup: Date.now() }, null, 2);
+const backupName = (ext) => 'octrovebox-backup-' + todayStr() + '.' + ext;
+function backupDone(msg) {
+  state.lastBackup = Date.now(); state.schema = SCHEMA; save();
+  showToast(msg);
+  renderMemFile(); renderBackupLine();
+}
+// On a phone: hand the file to the share menu (Drive, WhatsApp, Files…).
+// Some browsers refuse to share .json, so the same text goes as .txt there.
+async function shareBackup() {
+  if (navigator.canShare && window.matchMedia('(pointer: coarse)').matches) {
+    const file = [['json', 'application/json'], ['txt', 'text/plain']]
+      .map(([ext, type]) => new File([backupJson()], backupName(ext), { type }))
+      .find((f) => navigator.canShare({ files: [f] }));
+    if (file) {
+      sfx.click();
+      try { await navigator.share({ files: [file] }); backupDone('💾 BACKUP SENT'); return; }
+      catch (e) { if (e.name === 'AbortError') return; }      // closed the menu: nothing was saved
+    }
+  }
+  exportBackup();
+}
 function exportBackup() {
   sfx.click();
-  state.lastBackup = Date.now(); state.schema = SCHEMA; save();
-  const json = JSON.stringify(saveData(), null, 2);
-  const blob = new Blob([json], { type: 'application/json' });
+  const blob = new Blob([backupJson()], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = 'octrovebox-backup-' + todayStr() + '.json';
+  a.download = backupName('json');
   document.body.appendChild(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  showToast('💾 BACKUP SAVED');
-  renderMemFile();
+  backupDone('💾 BACKUP SAVED');
 }
 
 function importBackup(file) {
@@ -3982,7 +4016,7 @@ function resetAll() {
   // the screen still holds the old game: form, filters, names, skin and song
   resetForm(); dropUndo(); closeStart();
   currentFilter = 'all'; catFilterVal = 'all'; monthFilterVal = 'all'; playerFilterVal = 'all';
-  els.catFilter.value = 'all';
+  els.catFilter.value = 'all'; clearSearch();
   document.querySelectorAll('.filter-btn').forEach((b) => b.classList.toggle('active', b.dataset.filter === 'all'));
   applyTheme(state.theme);
   document.body.classList.remove('rainbow');
@@ -4270,6 +4304,7 @@ els.category.addEventListener('change', () => { catTouched = true; if (els.catAu
 els.reset.addEventListener('click', resetAll);
 els.exportBtn.addEventListener('click', exportPDF);
 els.backupBtn.addEventListener('click', exportBackup);
+$('backupNow').addEventListener('click', shareBackup);
 memEl('memBtn').addEventListener('click', () => { sfx.click(); openMemCard(); });
 memEl('memClose').addEventListener('click', () => { sfx.click(); closeMemCard(); });
 memEl('memSlots').addEventListener('click', async (e) => {
@@ -4557,8 +4592,10 @@ els.mbossList.addEventListener('click', (e) => {
   if (row) startEdit(row.dataset.id);
 }));
 els.entryDelete.addEventListener('click', () => { const id = editingId; closeEntry(); deleteTx(id); });
-els.seeAll.addEventListener('click', () => { sfx.click(); logRows = LOG_STEP; renderList(); window.goToTab('log'); });
+els.seeAll.addEventListener('click', () => { sfx.click(); clearSearch(); logRows = LOG_STEP; renderList(); window.goToTab('log'); });
 $('logBack').addEventListener('click', () => { sfx.click(); window.goToTab('home'); });
+els.budgetLeft.addEventListener('click', () => { sfx.click(); window.goToTab('quests'); els.bossPanel.scrollIntoView({ block: 'center' }); });
+els.logQuery.addEventListener('input', () => { logQuery = els.logQuery.value.trim().toLowerCase(); logRows = LOG_STEP; renderList(); });
 els.logMore.addEventListener('click', () => { sfx.click(); logRows += LOG_STEP; renderList(); });
 
 els.undoBtn.addEventListener('click', takeUndo);
@@ -4687,7 +4724,6 @@ function finishBoot() {
   const boot = document.getElementById('boot');
   if (boot && !fxAnimate()) boot.remove();
   setTimeout(typeOracle, boot && boot.isConnected ? 1200 : 0);
-  maybeBackupReminder();
   maybeOnboard();
 }
 function init() {

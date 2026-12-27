@@ -4095,3 +4095,23 @@ button.stat-value:focus-visible { outline: 2px solid var(--ink); outline-offset:
 .bot-more summary::-webkit-details-marker { display: none; }
 .bot-more summary::after { content: '▼'; opacity: .7; }
 .bot-more[open] summary::after { content: '▲'; }
+
+/* budget left, under INCOME and SPENT */
+.budget-left {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  width: 100%; min-height: 44px; margin-top: 4px; padding: 4px 0 0;
+  font-family: 'VT323', monospace; font-size: 16px; color: var(--ink-dim);
+  background: none; border: 0; border-top: 2px solid var(--panel-lt); cursor: pointer;
+}
+.budget-left[hidden] { display: none; }
+.budget-left b { margin-left: auto; font-family: 'Press Start 2P', monospace; font-size: 10px; font-weight: normal; color: var(--ink); }
+.budget-left.over b { color: var(--red); }
+
+.backup-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block: 12px; }
+.backup-line[hidden] { display: none; }
+.backup-line b { display: block; font-size: 10px; font-weight: normal; line-height: 1.5; }
+.backup-line span { display: block; margin-top: 4px; font-family: 'VT323', monospace; font-size: 16px; line-height: 1.1; color: var(--ink-dim); }
+.backup-line button { flex: none; }
+
+.log-search input { min-height: 44px; margin-bottom: 8px; }
+input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; width: 16px; height: 16px; cursor: pointer; background: linear-gradient(45deg, transparent 42%, currentColor 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, currentColor 42% 58%, transparent 58%); }

@@ -13,7 +13,7 @@ A fully client-side personal finance tracker with a retro 8-bit theme. No backen
 - Live **HUD** showing Balance, Income, and Spent — styled like a game heads-up display
 - **New entry** — the **+** button in the bottom menu opens the entry panel on any tab: amount, category buttons (most used first) with the name (optional), date and repeat folded under MORE; ADD AGAIN repeats an entry you make often in one tap
 - **By month** — income, spent and the Spending Map show the current month, with a picker for earlier ones; the balance is all-time
-- **Quest Log** — HOME shows the latest 5 entries; **SEE ALL** opens the full history, one line per entry, grouped by day with daily totals; tap a line to edit or delete it; it has type, category and month filters; a deleted entry can be taken back with UNDO for a few seconds
+- **Quest Log** — HOME shows the latest 5 entries; **SEE ALL** opens the full history, one line per entry, grouped by day with daily totals; tap a line to edit or delete it; it has a name search and type, category and month filters; a deleted entry can be taken back with UNDO for a few seconds
 - **Spending Map** — animated XP-style bars showing where your money goes
 - **Leveling + XP bar** — gain a level for every $1,000 earned, with a live XP bar filling toward the next level and a level-up jingle
 
@@ -71,8 +71,8 @@ Pick your currency in Options — Rupiah, US Dollar, Euro, Pound, Yen, Rupee, Wo
 ### 🎓 First-run tour
 Brand-new players get a short pixel onboarding walkthrough — set your balance, log an entry, meet the Budget Boss — with a one-tap **LOAD SAMPLE DATA** option so you can explore a fully populated app before committing your own numbers.
 
-### 💾 Backup reminders & versioning
-Backups carry a schema version (so future format changes import safely), and if your data is piling up and hasn't been backed up in a while, a gentle one-time reminder nudges you to export — no nagging.
+### 💾 Backup line & versioning
+Backups carry a schema version (so future format changes import safely), and once entries have gone two weeks without a backup file, a quiet line on HOME says so and saves one in a tap (through the share menu on a phone).
 
 ### 💾 Memory Card
 Options ▸ **MEMORY CARD** holds three save slots, each showing its date, level, balance and number of entries. Save, load or delete a slot in place; anything that would replace data asks first. Slots live in this browser only, so the backup file below is still the real safety copy. With a PIN set, slots are encrypted with the same key as the save, and changing or removing the PIN re-seals them.
