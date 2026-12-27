@@ -4005,7 +4005,7 @@ body { padding-bottom: 84px; }
   width: calc(100% - 24px);
   max-width: 460px;
   display: grid;
-  grid-template-columns: 1fr 1fr 60px 1fr 1fr;
+  grid-template-columns: repeat(5, 1fr);
   gap: 4px;
   padding: 6px;
   background: var(--panel);
@@ -4029,11 +4029,10 @@ body { padding-bottom: 84px; }
 }
 .tab-btn:active { transform: translate(1px, 1px); }
 
-/* + : new entry. It stands a step above the tabs; gold stays with the active one */
+/* + : new entry. Same box as the tabs; gold stays with the active one */
 .tab-add {
   display: grid;
   place-items: center;
-  margin-top: -14px;
   background: var(--ink);
   border: 3px solid var(--shadow);
   box-shadow: inset 2px 2px 0 rgba(255, 255, 255, .5), inset -3px -3px 0 var(--ink-dim);
