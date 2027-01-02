@@ -11,7 +11,7 @@ A fully client-side personal finance tracker with a retro 8-bit theme. No backen
 ### 💰 Core tracking
 - Log **income** ("EARN") and **expenses** ("SPEND") with emoji categories
 - Live **HUD** showing Balance, Income, and Spent — styled like a game heads-up display
-- **New entry** — the **+** button in the bottom menu opens the entry panel on any tab: amount, category buttons (most used first) with the name (optional), date and repeat folded under MORE; ADD AGAIN repeats an entry you make often in one tap
+- **New entry** — the **+** button in the bottom menu opens the entry panel on any tab: amount, category buttons (most used first) with the name (optional), date and repeat folded under MORE; RECENT shows your last four entries and logs one again in one tap
 - **By month** — income, spent and the Spending Map show the current month, with a picker for earlier ones; the balance is all-time
 - **Quest Log** — HOME shows the latest 5 entries; **SEE ALL** opens the full history, one line per entry, grouped by day with daily totals; tap a line to edit or delete it; it has a name search and type, category and month filters; a deleted entry can be taken back with UNDO for a few seconds
 - **Spending Map** — animated XP-style bars showing where your money goes

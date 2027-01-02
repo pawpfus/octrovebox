@@ -3200,24 +3200,23 @@ function markCategory() {
   els.catPick.querySelectorAll('.cat-btn').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.cat === els.category.value)));
 }
 
-/* ---- ADD AGAIN: entries logged at least twice lately ---- */
+/* ---- RECENT: the last entries you made, one tap logs one again ---- */
 const AGAIN_MAX = 4;
 function againEntries() {
   const auto = new Set((state.recurring || []).filter((r) => r.type === currentType).map((r) => String(r.desc).toLowerCase()));
-  const seen = new Map();
-  recentOfType().forEach((t) => {
-    const name = String(t.desc).toLowerCase();
-    if (auto.has(name) || t.fix) return;                       // REPEAT already logs these
-    const key = t.category + '|' + name, s = seen.get(key);
-    if (!s) seen.set(key, { n: 1, last: t });
-    else { s.n += 1; if (byNewest(t, s.last) < 0) s.last = t; }
-  });
-  return [...seen.values()].filter((s) => s.n > 1)
-    .sort((a, b) => b.n - a.n || byNewest(a.last, b.last)).slice(0, AGAIN_MAX).map((s) => s.last);
+  const seen = new Set();
+  // ids grow as you log, so this is the order of input even for backdated entries
+  return recentOfType().sort((a, b) => b.id - a.id).filter((t) => {
+    const name = String(t.desc).toLowerCase(), key = t.category + '|' + name + '|' + t.amount;
+    if (auto.has(name) || t.fix || seen.has(key)) return false;   // REPEAT already logs the first kind
+    seen.add(key);
+    return true;
+  }).slice(0, AGAIN_MAX);
 }
 function renderAgain() {
   const list = editingId == null ? againEntries() : [];
   els.againBox.hidden = !list.length;
+  els.againBox.classList.toggle('typed', !!els.amount.value);
   els.againList.innerHTML = list.map((t) => `<button type="button" class="again-btn" data-id="${t.id}">
       <span class="cat-ico" aria-hidden="true">${catInfo(t.type, t.category).icon}</span>
       <span class="again-text"><span class="again-name">${escapeHtml(t.desc)}</span><span>${fmt(t.amount)}</span></span>
@@ -3391,11 +3390,34 @@ function shiftCal(delta) {
 
 /* ---- the entry panel: + opens it empty, ✎ opens it on an entry ---- */
 let sheetFrom = null;              // what to focus again once it closes
-function fitSheet() {              // keep the panel above the phone keyboard
+// keep every panel in the space above the phone keyboard (--see-top, --see-h in styles.css)
+const LOW = 560;                   // less height than this: panels tighten up
+let fitted = '';
+function fitPanels() {
   const v = window.visualViewport;
-  if (!v || els.sheet.hidden || v.scale > 1.01) return;
-  els.sheet.style.top = v.offsetTop + 'px';
-  els.sheet.style.height = v.height + 'px';
+  if (!v) return;
+  const zoomed = v.scale > 1.01, now = zoomed ? '' : v.offsetTop + 'px ' + v.height + 'px';
+  if (now === fitted) return;
+  const [top, h] = now.split(' '), resized = h !== fitted.split(' ')[1], root = document.documentElement.style;
+  fitted = now;
+  if (zoomed) { root.removeProperty('--see-top'); root.removeProperty('--see-h'); return; }
+  root.setProperty('--see-top', top);
+  root.setProperty('--see-h', h);
+  document.body.classList.toggle('low', v.height < LOW);
+  if (resized) showField();
+}
+// scroll a panel so the field being typed in shows, with its form's button when both fit
+function showField() {
+  const el = document.activeElement, box = el && el.matches('input:not([type=checkbox]), textarea') && el.closest('#entryCard, .tool-overlay, .deep-body');
+  if (!box) return;
+  const r = el.getBoundingClientRect(), view = box.getBoundingClientRect(), gap = 12;
+  const send = el.form && el.form.querySelector('[type=submit]');
+  const sticky = box === els.sheetCard, end = send ? send.getBoundingClientRect() : r;
+  const floor = (sticky ? end.top : view.bottom) - gap;
+  let by = Math.max(0, r.bottom - floor);
+  if (!sticky) by = Math.max(by, Math.min(end.bottom - floor, r.top - view.top - gap * 3));
+  if (r.top - by < view.top + gap) by = r.top - view.top - gap * 3;
+  box.scrollTop += by;
 }
 function openEntry() {
   const editing = editingId != null;
@@ -3416,9 +3438,9 @@ function openEntry() {
   showWhen();
   els.sheet.hidden = false;
   document.body.classList.add('sheet-open');
-  fitSheet();
   els.sheetCard.scrollTop = 0;
   (editing ? els.sheetCard : els.amount).focus({ preventScroll: true });
+  showField();
 }
 function closeEntry() {
   if (els.sheet.hidden) return;
@@ -4771,12 +4793,17 @@ $('addBtn').addEventListener('click', () => { sfx.click(); openEntry(); });
 $('entryClose').addEventListener('click', () => { sfx.click(); closeEntry(); });
 els.sheet.addEventListener('click', (e) => { if (e.target === els.sheet) closeEntry(); });
 els.repeatInput.addEventListener('change', showWhen);
-els.amount.addEventListener('input', showAmount);
+els.amount.addEventListener('input', () => {
+  showAmount();
+  els.againBox.classList.toggle('typed', !!els.amount.value);
+});
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || els.sheet.hidden || lockOpen()) return;
   if (els.calOverlay.hidden) closeEntry(); else els.calOverlay.hidden = true;
 });
-if (window.visualViewport) ['resize', 'scroll'].forEach((n) => window.visualViewport.addEventListener(n, fitSheet));
+if (window.visualViewport) ['resize', 'scroll'].forEach((n) => window.visualViewport.addEventListener(n, fitPanels));
+document.addEventListener('focusin', () => { if (document.body.classList.contains('low')) showField(); });   // moving to the next field with the keyboard already open
+fitPanels();
 
 // month picker (HOME and SPENDING MAP share the same month)
 document.addEventListener('click', (e) => {
