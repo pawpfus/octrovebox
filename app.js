@@ -564,9 +564,12 @@ function goalLabel(x) {
   return c.symbol + (n / div).toLocaleString(c.locale, { maximumFractionDigits: 2 }) + unit;
 }
 const fmt = (n) => fmtIn(n, cur());
+const numFmt = new Map();          // one formatter per currency: making them is the slow part
 const fmtIn = (n, c) => {
   const neg = n < 0;
-  const v = Math.abs(n).toLocaleString(c.locale, { minimumFractionDigits: 0, maximumFractionDigits: c.frac });
+  let f = numFmt.get(c);
+  if (!f) numFmt.set(c, f = new Intl.NumberFormat(c.locale, { minimumFractionDigits: 0, maximumFractionDigits: c.frac }));
+  const v = f.format(Math.abs(n));
   return (neg ? '-' + c.symbol : c.symbol) + v;
 };
 // monotonic unique id — never collides even when several entries are created in the
@@ -899,6 +902,9 @@ function renderLatest() {
 
 function renderList() {
   renderLatest();
+  whenOn('log', renderLog);
+}
+function renderLog() {
   fillMonthFilter();
   const items = state.transactions.filter(matchesFilters).sort(byNewest);
 
@@ -946,7 +952,7 @@ function txRow(t, underDay) {
   li.className = 'tx-item';
   const dObj = new Date(txDate(t));
   const sameYear = dObj.getFullYear() === new Date().getFullYear();
-  const date = dObj.toLocaleDateString('en-US', sameYear ? { month: 'short', day: 'numeric' } : { year: 'numeric', month: 'short', day: 'numeric' });
+  const date = (sameYear ? dShort : dLong)(dObj);
   const o = txOwner(t);
   const ownerBadge = guildOn()
     ? `<span class="tx-owner" style="color:${GUILD_COLORS[o]};border-color:${GUILD_COLORS[o]}">${escapeHtml(playerName(o))}</span>`
@@ -1942,7 +1948,9 @@ function forecast() {
   }
   return { perDay, balance, proj30, dryDate, dryDays, billsOut, billsIn, spendDiff, goalEta, goalReachable, windowDays };
 }
-const dShort = (dt) => dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+const dayFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
+const dateFmt = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+const dShort = (dt) => dayFmt.format(dt), dLong = (dt) => dateFmt.format(dt);
 const dMonth = (dt) => dt.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
 // The Oracle's foresight, spoken in her own voice. These fold into the single
 // dialogue bubble (no separate banner box) and lead the insight rotation.
@@ -2438,7 +2446,7 @@ function renderHeatmap() {
       if (cell > today) { cells += '<span class="hm-cell empty"></span>'; continue; }
       const v = spend[key(cell)] || 0;
       if (v > peakV) { peakV = v; peakD = new Date(cell); }
-      const lab = cell.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+      const lab = dShort(cell);
       cells += `<span class="hm-cell l${lvl(v)}" title="${lab}: ${v ? fmt(v) : 'no spend'}"></span>`;
     }
   }
@@ -3114,6 +3122,12 @@ function fillCurrencySelect() {
   els.currencySelect.value = state.currency;
 }
 
+// big parts of a screen you are not on wait until you open it
+const waiting = new Map();
+function whenOn(tab, draw) {
+  if (document.querySelector('.screen').dataset.tab === tab) { waiting.delete(draw); draw(); }
+  else waiting.set(draw, tab);
+}
 function renderAll(prevLevel) {
   renderStats(prevLevel);
   renderPlayerTag();
@@ -3129,7 +3143,7 @@ function renderAll(prevLevel) {
   renderMiniBosses();
   renderStreak();
   renderChart();
-  renderHeatmap();
+  whenOn('map', renderHeatmap);
   renderQuests();
   renderBounties();
   renderOracle();
@@ -3344,7 +3358,7 @@ function submitLabel() { return currentType === 'income' ? '⮞ COLLECT GOLD' : 
 let pickerDate = Date.now();          // the date chosen for the form
 let calView = { y: 0, m: 0 };         // month currently shown in the popup
 function fmtDateLabel(ts) {
-  return new Date(ts).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' }).toUpperCase();
+  return dLong(new Date(ts)).toUpperCase();
 }
 function setPickerDate(ts) { pickerDate = ts; els.dateLabel.textContent = fmtDateLabel(ts); showWhen(); }
 // the amount as it will be saved, so a missing or extra zero stands out
@@ -6791,6 +6805,7 @@ function payoffPlan(debts, budget, strategy) {
   function setTab(tab, remember) {
     if (tab !== 'log' && !TABS.includes(tab)) tab = 'home';     // 'log' is a page of HOME, without a button
     screen.dataset.tab = tab;
+    waiting.forEach((on, draw) => { if (on === tab) whenOn(tab, draw); });
     if (tab === 'log') { tab = 'home'; remember = false; }
     btns.forEach((b) => {
       const on = b.dataset.tab === tab;
